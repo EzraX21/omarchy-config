@@ -20,11 +20,17 @@ MARKER="$TARGET_DIR/.omarchy-config-profile"
 PROFILE="omarchy"
 DRY=0
 
+usage() {
+    # 打印文件开头的连续注释块（即脚本自带的使用说明），
+    # 不写死行号——加一行文档不会再漏出代码或截断帮助。
+    awk 'NR>1 { if (/^#/) { sub(/^# ?/, ""); if ($0 !~ /^=+$/) print; next } exit }' "$0"
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --profile) PROFILE="${2:?--profile 需要参数}"; shift ;;
         --dry-run) DRY=1 ;;
-        -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) printf '未知参数: %s\n' "$1" >&2; exit 1 ;;
     esac
     shift
