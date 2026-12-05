@@ -6,7 +6,7 @@
 [![check](https://github.com/EzraX21/omarchy-config/actions/workflows/check.yml/badge.svg)](https://github.com/EzraX21/omarchy-config/actions/workflows/check.yml)
 ![platform](https://img.shields.io/badge/platform-Omarchy%20%7C%20Arch-1793d1)
 ![shell](https://img.shields.io/badge/shell-bash%205-4eaa25)
-![smoke](https://img.shields.io/badge/smoke-35%20assertions-brightgreen)
+![smoke](https://img.shields.io/badge/smoke-passing-brightgreen)
 ![license](https://img.shields.io/badge/license-MIT%20%2B%20AGPL--3.0-blue)
 
 
@@ -245,7 +245,7 @@ dconf (gsettings)                          ← GTK 字体键
 
 ```bash
 python3 tests/validate-configs.py          # 仓库内所有 .json/.jsonc 可解析
-bash tests/smoke.sh                        # 隔离 HOME 跑完整流程，35 项断言
+bash tests/smoke.sh                        # 隔离 HOME 跑完整流程，末尾打印通过数
 ```
 
 `smoke.sh` 用临时 `HOME` + stub 掉的 `omarchy`/`gsettings`/`fc-*`，**不碰真实 `~/.config`**。
