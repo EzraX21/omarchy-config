@@ -11,12 +11,16 @@
 ## 改动前先跑这两个
 
 ```bash
-python3 tests/validate-configs.py config   # 所有 .jsonc 能否被解析
-bash tests/smoke.sh                        # 隔离 HOME 里跑完整流程
+python3 tests/validate-configs.py       # 仓库内所有 .json/.jsonc 能否被解析
+bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 ```
 
+`validate-configs.py` 不带参数就扫描整个仓库；以前那个 `config` 参数在改成 4 层结构后已经不存在了，
+传了会直接报 `路径不存在: config` 并以 1 退出。
+
 `smoke.sh` 会建一个临时 `HOME`，把 `omarchy` / `gsettings` / `fc-*` 用 stub 替身，
-**不会碰你真实的 `~/.config`**。跑完自动清理。当前是 27 项断言。
+**不会碰你真实的 `~/.config`**。跑完自动清理，最后一行打印 `N 通过, M 失败` 并以失败数决定退出码
+（断言数会随改动变，别把数字抄进文档）。
 
 ## 目录职责
 
@@ -37,7 +41,7 @@ bash tests/smoke.sh                        # 隔离 HOME 里跑完整流程
 1. 把配置放进 `01-fastfetch/profiles/<名字>.jsonc`（默认布局是 `01-fastfetch/config.jsonc`）；
 2. 在 `01-fastfetch/apply.sh` 的 `profile_path()` 里加一个 `case` 分支；
 3. 更新 `README.md` 的 profile 表格；
-4. 跑 `python3 tests/validate-configs.py config` 与 `bash tests/smoke.sh`；
+4. 跑 `python3 tests/validate-configs.py` 与 `bash tests/smoke.sh`；
 5. 如果这份配置来自第三方仓库，**必须在 `THIRD_PARTY.md` 登记来源与许可**。
 
 `logo` 段请遵守两条硬规则（细节见 [`docs/GOTCHAS.md`](docs/GOTCHAS.md)）：

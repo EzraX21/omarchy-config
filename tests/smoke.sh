@@ -121,6 +121,29 @@ else
     bad "有配置解析失败（单独运行 tests/validate-configs.py 查看）"
 fi
 
+printf '\n\033[1m10. --help 只打印文件头注释\033[0m\n'
+# 曾经每个脚本用 sed -n '2,Np' 写死行号，文档一改就漏出 `set -euo pipefail`
+# 或截断说明。这里逐个跑一遍，挡住这类回归。
+for help_script in apply-all.sh install.sh 01-fastfetch/apply.sh \
+                   02-fontconfig/apply.sh 03-vscode/apply.sh 04-noctalia/apply.sh \
+                   scripts/font-setup.sh; do
+    if help_out=$(bash "$ROOT/$help_script" --help 2>&1); then
+        ok "$help_script --help 退出码 0"
+    else
+        bad "$help_script --help 退出码非 0"
+    fi
+    if printf '%s\n' "$help_out" | grep -qE '^(set -|=+$)'; then
+        bad "$help_script --help 漏出了代码行或分隔线"
+    else
+        ok "$help_script --help 只有说明文字"
+    fi
+    if [ -n "$help_out" ]; then
+        ok "$help_script --help 非空"
+    else
+        bad "$help_script --help 没有任何输出"
+    fi
+done
+
 printf '\n\033[1m结果\033[0m\n'
 printf '  %d 通过, %d 失败\n\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
