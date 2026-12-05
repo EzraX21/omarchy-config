@@ -39,9 +39,28 @@ curl -fsSL https://raw.githubusercontent.com/EzraX21/omarchy-config/main/bootstr
 curl -fsSL https://raw.githubusercontent.com/EzraX21/omarchy-config/main/bootstrap.sh | OMARCHY_CONFIG_REF=v0.1.1 bash
 ```
 
-`bootstrap.sh` 只做三件事：下载对应版本的 tarball 到临时目录 → 执行 `install.sh` → 删掉临时目录。
+`bootstrap.sh` 只做三件事：下载对应版本的 tarball 到临时目录 → **校验内容哈希** → 执行 `install.sh`。
 不需要 root（`font` 子命令除外，它会调 pacman），写入 `~/.config` 之前都会自动备份。
-想先看清楚再跑：直接打开 [`bootstrap.sh`](bootstrap.sh)，它不到 50 行。
+
+### 校验
+
+下载后、执行前，`bootstrap.sh` 会算一遍解压内容的规范化哈希，和脚本里内嵌的清单比对：
+
+- **对得上**：继续安装。
+- **对不上**：直接中止，不执行任何仓库里的脚本，并打印期望值与实际值。
+- **清单里没有这个 ref**（如默认的 `main` 滚动快照）：只打印哈希，不拦截——`main` 每推一次提交
+  内容就变，无法预先登记。想获得校验保护，请用 tag：`OMARCHY_CONFIG_REF=v0.1.1`。
+- 确认无误仍要装：`OMARCHY_SKIP_VERIFY=1`，自担风险。
+
+校验的是**解压后的内容**（路径、权限、符号链接目标、每个文件的 sha256），不是 tarball 字节——
+GitHub 不保证 archive 的字节稳定（换过压缩实现），字节 hash 会在某天无故失配。
+`checksums.txt` 与 `bootstrap.sh` 里内嵌的清单由 `scripts/update-checksums.sh` 同时生成，CI 会检查两边一致。
+
+这挡的是「下载到的内容和预期的版本不一致」（tag 被移动、镜像或代理改写了内容），
+**不挡**「raw.githubusercontent 上的 bootstrap.sh 本身被替换」——脚本是 curl 直接取来执行的，
+信任起点在 GitHub。要更强保证就 `git clone` 后跑 `./apply-all.sh`。
+
+想先看清楚再跑：直接打开 [`bootstrap.sh`](bootstrap.sh)。
 
 > 只想要配置、不想装 `ff`、不想改 `.bashrc`：别用这个一键命令，`git clone` 之后跑 `./apply-all.sh`（见下）。
 
@@ -136,6 +155,11 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 - 备份只做一次：目标里已有 `.bak.*`、或目标内容与我们写入的完全一致时，不再备份；
 - 03 层默认「合并」而不是覆盖，保留你 `settings.json` 里的主题等其它键（`--replace` 才是整体替换）；
 - 04 层只在你确实装了 Noctalia（存在 `~/.config/noctalia`）时写入，否则跳过。
+
+**VS Code 的 `settings.json` 带注释怎么办**：那是 JSONC，不是纯 JSON。03 层会检测到、**跳过这一层**
+（退出码 0，原文件一个字节都不动，也不留备份），`install.sh all` 的其余部分照常完成。
+想保留注释又要字体键，就把 `03-vscode/settings.json` 里的键手动抄进去；
+不在乎原有设置的话用 `./install.sh vscode --replace` 整体覆盖。
 
 ## 命令一览
 
@@ -246,11 +270,25 @@ dconf (gsettings)                          ← GTK 字体键
 ```bash
 python3 tests/validate-configs.py          # 仓库内所有 .json/.jsonc 可解析
 bash tests/smoke.sh                        # 隔离 HOME 跑完整流程，末尾打印通过数
+bash scripts/tree-hash.sh .                # 当前目录的内容哈希（校验用）
 ```
 
 `smoke.sh` 用临时 `HOME` + stub 掉的 `omarchy`/`gsettings`/`fc-*`，**不碰真实 `~/.config`**。
-CI（`.github/workflows/check.yml`）跑四件事：`bash -n` 全量、`shellcheck -S warning`、
-配置解析、以及 `tests/smoke.sh`。
+CI（`.github/workflows/check.yml`）跑五件事：`bash -n` 全量、`shellcheck -S warning`、
+配置解析、`tests/smoke.sh`，以及**校验清单一致性**（`checksums.txt` 与 `bootstrap.sh`
+内嵌清单必须相同，且每个登记过的 tag 都能重算出相同哈希）。
+
+## 发版
+
+打完 tag 后必须重新生成校验清单，否则 `bootstrap.sh` 会因为「清单里没有这个版本」而只警告不校验：
+
+```bash
+scripts/update-checksums.sh --all-tags     # 重算所有 tag，同时更新 checksums.txt 与 bootstrap.sh
+git add checksums.txt bootstrap.sh && git commit -m "chore: 更新校验清单"
+```
+
+**约定：tag 一旦推送就不再移动。** 校验清单按 tag 登记内容哈希，移动 tag 会让所有已发布的
+`bootstrap.sh` 拒绝安装那个版本——这是有意的，宁可拦住也不要静默装上不一样的东西。
 
 ## 文档
 
