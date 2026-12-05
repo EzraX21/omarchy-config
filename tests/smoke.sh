@@ -144,6 +144,51 @@ for help_script in apply-all.sh install.sh 01-fastfetch/apply.sh \
     fi
 done
 
+printf '\n\033[1m11. 03 层遇到 jsonc 时跳过而不中断\033[0m\n'
+# VS Code 的 settings.json 允许注释和尾逗号，json.load 读不了。曾经的实现是
+# 「备份 → 解析失败 → exit 1」，后果有两个：留下一份永远用不上的 .bak，
+# 以及 install.sh all 整体中断、连 ff 和 shell 集成都不装。
+JSONC_HOME="$TMP/home-jsonc"
+mkdir -p "$JSONC_HOME/.config/Code/User"
+: > "$JSONC_HOME/.bashrc"
+printf '{\n  // 用户自己的注释\n  "workbench.colorTheme": "Ristretto"\n}\n' \
+    > "$JSONC_HOME/.config/Code/User/settings.json"
+JSONC_SETTINGS="$JSONC_HOME/.config/Code/User/settings.json"
+cp "$JSONC_SETTINGS" "$TMP/jsonc-orig.json"
+
+if env HOME="$JSONC_HOME" XDG_CONFIG_HOME="$JSONC_HOME/.config" PATH="$STUB:$PATH" \
+       bash "$ROOT/03-vscode/apply.sh" >/dev/null 2>&1; then
+    ok "03 层遇 jsonc 退出码 0（不再中断安装流程）"
+else
+    bad "03 层遇 jsonc 退出码非 0"
+fi
+assert_same "$TMP/jsonc-orig.json" "$JSONC_SETTINGS" "jsonc 原文件一行未改"
+assert_eq "$(find "$JSONC_HOME/.config/Code/User" -maxdepth 1 -name '*.bak.*' | wc -l)" 0 \
+    "跳过时不留下无用备份"
+
+if env HOME="$JSONC_HOME" XDG_CONFIG_HOME="$JSONC_HOME/.config" PATH="$STUB:$PATH" \
+       bash "$ROOT/install.sh" all --yes >/dev/null 2>&1; then
+    ok "install.sh all 在 03 层跳过时仍退出 0"
+else
+    bad "install.sh all 因 03 层跳过而失败"
+fi
+assert_exec "$JSONC_HOME/.local/bin/ff" "install.sh all 仍装上了 ff"
+assert_grep "$JSONC_HOME/.bashrc" "omarchy-config" "install.sh all 仍写入 shell 集成"
+
+# 反方向：能解析的 settings.json 必须照常深合并，别把「跳过」做成「永不生效」
+PLAIN_HOME="$TMP/home-plain"
+mkdir -p "$PLAIN_HOME/.config/Code/User"
+printf '{\n  "workbench.colorTheme": "Ristretto"\n}\n' \
+    > "$PLAIN_HOME/.config/Code/User/settings.json"
+if env HOME="$PLAIN_HOME" XDG_CONFIG_HOME="$PLAIN_HOME/.config" PATH="$STUB:$PATH" \
+       bash "$ROOT/03-vscode/apply.sh" >/dev/null 2>&1; then
+    ok "03 层遇纯 JSON 退出码 0"
+else
+    bad "03 层遇纯 JSON 失败"
+fi
+assert_grep "$PLAIN_HOME/.config/Code/User/settings.json" "fontFamily" "纯 JSON 仍合并进字体键"
+assert_grep "$PLAIN_HOME/.config/Code/User/settings.json" "Ristretto" "合并保留用户原有键"
+
 printf '\n\033[1m结果\033[0m\n'
 printf '  %d 通过, %d 失败\n\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
