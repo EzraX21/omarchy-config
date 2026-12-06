@@ -36,6 +36,11 @@ cd "$DIR"
 
 # 只取普通文件与符号链接；目录本身由文件路径隐含。
 # 每行格式固定，字段之间用单空格，避免不同 shell 的 glob 展开差异影响结果。
+#
+# 权限位只记「可执行 / 不可执行」，不记完整 mode：解包出来的权限受 umask 影响，
+# 同一份内容在 umask 0002 的机器上是 775、在 0022 的机器上是 755。记完整 mode
+# 会让「umask 不同」被误报成「内容被篡改」——用户完全无从下手，因为文件内容
+# 一个字节都没变。可执行位是唯一有语义的差别（脚本能不能直接跑），必须保住。
 find . -mindepth 1 \( -type f -o -type l \) \
         ! -path './checksums.txt' ! -path './bootstrap.sh' -print0 \
     | LC_ALL=C sort -z \
@@ -43,8 +48,9 @@ find . -mindepth 1 \( -type f -o -type l \) \
         if [ -L "$f" ]; then
             printf 'L %s -> %s\n' "${f#./}" "$(readlink "$f")"
         else
+            if [ -x "$f" ]; then x="x"; else x="-"; fi
             printf 'F %s %s %s\n' \
-                "$(stat -c '%a' "$f")" \
+                "$x" \
                 "$(sha256sum "$f" | cut -d' ' -f1)" \
                 "${f#./}"
         fi

@@ -53,6 +53,9 @@ if [ -z "$src" ]; then
 fi
 
 # --- 内容哈希（与 scripts/tree-hash.sh 同一算法，此处内嵌以免依赖被校验的内容）---
+# 权限位只记「可执行 / 不可执行」，不记完整 mode：解包权限受 umask 影响，
+# 同一份内容在 umask 0002 是 775、0022 是 755。记完整 mode 会让「umask 不同」
+# 被误报成「内容被篡改」，而文件内容一个字节都没变，用户根本无从下手。
 tree_hash() {
     local dir="$1"
     (
@@ -64,8 +67,9 @@ tree_hash() {
                 if [ -L "$f" ]; then
                     printf 'L %s -> %s\n' "${f#./}" "$(readlink "$f")"
                 else
+                    if [ -x "$f" ]; then x="x"; else x="-"; fi
                     printf 'F %s %s %s\n' \
-                        "$(stat -c '%a' "$f")" \
+                        "$x" \
                         "$(sha256sum "$f" | cut -d' ' -f1)" \
                         "${f#./}"
                 fi
@@ -78,8 +82,8 @@ tree_hash() {
 embedded_checksum() {
     case "$1" in
         # BEGIN CHECKSUMS
-        v0.1.0) echo "d75f2103cf83be5370ec1dd7e45c7f179db0402258e21fb8de15c250bfd050a0" ;;
-        v0.1.1) echo "b0ff8199596053e9b6d404eff72430efc27b789cd2da9af7e6bad303c7e4767b" ;;
+        v0.1.0) echo "4485bc948f4ad27fe839eaf381c1e0fbd9122502c08731a1c4bf6ae5f3fb6643" ;;
+        v0.1.1) echo "b36bcfec90b56acd6dfac78cd67ce7c1ec3bf55aa98ebb73719fe652434dbdae" ;;
         # END CHECKSUMS
         *)      echo "" ;;
     esac
