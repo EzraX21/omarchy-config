@@ -75,6 +75,19 @@ if [ ! -d "$CONFIG_HOME/Code" ] && [ "$FORCE" -eq 0 ]; then
 fi
 
 run mkdir -p "$TARGET_DIR"
+
+# 先判断能不能合并，再决定要不要备份——否则「解析失败→跳过」也会留下一个
+# 永远用不上的 .bak，用户回滚时反而多一层噪音。
+if [ "$MODE" = "merge" ] && [ -f "$TARGET" ] && command -v python3 >/dev/null 2>&1; then
+    if ! python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$TARGET" 2>/dev/null; then
+        printf '  \033[1;33m跳过\033[0m   : %s 不是纯 JSON（含注释或尾逗号），本层未改动\n' "$TARGET"
+        printf '           你的文件原样保留，没有写入、也没有留备份。\n'
+        printf '           想整体覆盖成仓库版本：./03-vscode/apply.sh --replace\n'
+        printf '           想保留注释又要字体键：手动把 03-vscode/settings.json 里的键抄进去。\n'
+        exit 0
+    fi
+fi
+
 backup_once "$TARGET" "$SRC"
 
 if [ "$MODE" = "replace" ] || [ ! -f "$TARGET" ]; then
@@ -110,8 +123,10 @@ family, default_family = sys.argv[3], sys.argv[4]
 try:
     target = json.loads(target_path.read_text(encoding="utf-8"))
 except json.JSONDecodeError:
+    # 正常不会走到这里：前面已经用 python3 -c 预检过。留作兜底，
+    # 且按「跳过」而非「失败」处理，避免整个 install.sh all 中断。
     print("  警告   : 现有 settings.json 不是纯 JSON，跳过合并（可用 --replace）", file=sys.stderr)
-    raise SystemExit(1)
+    raise SystemExit(0)
 fragment_text = src_path.read_text(encoding="utf-8")
 if family and family != default_family:
     fragment_text = fragment_text.replace(default_family, family)

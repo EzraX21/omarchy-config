@@ -41,6 +41,162 @@ jobs:
           shellcheck --severity=warning --color=always \
             install.sh apply-all.sh bootstrap.sh bin/ff scripts/*.sh 0*/apply.sh tests/smoke.sh
 
+  checksums:
+    name: 校验清单一致
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # 需要 tag 才能重算历史版本的内容哈希
+
+      - name: checksums.txt 与 bootstrap.sh 内嵌清单必须一致
+        run: |
+          # bootstrap.sh 是用户单独从 raw 取的，必须自带校验值；
+          # checksums.txt 只是可读副本。两者不同步就意味着有人只改了一边。
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          manifest = {}
+          for line in pathlib.Path("checksums.txt").read_text().splitlines():
+              if line.strip():
+                  digest, ref = line.split()
+                  manifest[ref] = digest
+
+          text = pathlib.Path("bootstrap.sh").read_text(encoding="utf-8")
+          block = re.search(r"# BEGIN CHECKSUMS\n(.*?)\n\s*# END CHECKSUMS", text, re.S)
+          if not block:
+              sys.exit("bootstrap.sh 里找不到 CHECKSUMS 标记块")
+          embedded = dict(re.findall(r'(\S+)\)\s*echo "([0-9a-f]{64})"', block.group(1)))
+
+          if embedded != manifest:
+              only_manifest = {k: v for k, v in manifest.items() if embedded.get(k) != v}
+              only_embedded = {k: v for k, v in embedded.items() if manifest.get(k) != v}
+              print("不一致：", file=sys.stderr)
+              for k, v in only_manifest.items():
+                  print(f"  checksums.txt  {k} {v}", file=sys.stderr)
+              for k, v in only_embedded.items():
+                  print(f"  bootstrap.sh   {k} {v}", file=sys.stderr)
+              print("跑 scripts/update-checksums.sh --all-tags 重新生成", file=sys.stderr)
+              sys.exit(1)
+          print(f"一致：{len(manifest)} 条")
+          PY
+
+      - name: 每个已登记 tag 的内容哈希都能重算出来
+        run: |
+          # 只验「能算出且与清单一致」，不验 main——main 是滚动快照，
+          # 每推一次提交哈希就变，清单里本来就不登记它。
+          #
+          # 注意：先把清单读进内存再循环。update-checksums.sh 会重写
+          # checksums.txt，边读边写会截断循环的输入（只剩第一条）。
+          set -uo pipefail
+          cp checksums.txt /tmp/manifest.txt
+          fail=0
+          while read -r digest ref; do
+              [ -n "${ref:-}" ] || continue
+              rm -rf /tmp/tree && mkdir -p /tmp/tree
+              git archive --format=tar "$ref" | tar -x -C /tmp/tree
+              got="$(bash scripts/tree-hash.sh /tmp/tree)"
+              if [ "$got" = "$digest" ]; then
+                  echo "ok   $ref $digest"
+              else
+                  echo "FAIL $ref 期望 $digest 实际 $got"
+                  fail=1
+              fi
+          done < /tmp/manifest.txt
+          exit "$fail"
+
+      - name: tree-hash 排除自指文件且结果稳定
+        run: |
+          set -euo pipefail
+          h1="$(bash scripts/tree-hash.sh .)"
+          h2="$(bash scripts/tree-hash.sh .)"
+          [ "$h1" = "$h2" ] || { echo "两次计算结果不同"; exit 1; }
+          echo "稳定: $h1"
+          # 改 checksums.txt / bootstrap.sh 不应影响结果，否则「哈希包含自己的哈希」
+          cp checksums.txt /tmp/cs.bak
+          echo "deadbeef  dummy-ref" >> checksums.txt
+          h3="$(bash scripts/tree-hash.sh .)"
+          cp /tmp/cs.bak checksums.txt
+          [ "$h1" = "$h3" ] || { echo "checksums.txt 被算进了内容哈希"; exit 1; }
+          echo "自指文件已排除"
+
+      - name: 内容哈希不受 umask 影响
+        run: |
+          # 解包权限受 umask 影响：同一份内容在 umask 0002 是 775、0022 是 755。
+          # 曾经把完整 mode 算进哈希，结果本机（0002）与 CI（0022）算出不同的值，
+          # 症状是「内容被篡改」——但文件一个字节都没变。这条断言钉住这个坑。
+          set -euo pipefail
+          for u in 0002 0022 0077; do
+              rm -rf "/tmp/umask-$u"
+              mkdir -p "/tmp/umask-$u"
+              ( umask "$u"; git archive --format=tar v0.1.1 | tar -x -C "/tmp/umask-$u" )
+              echo "umask $u  install.sh 权限=$(stat -c '%a' "/tmp/umask-$u/install.sh")"
+          done
+
+          h2="$(bash scripts/tree-hash.sh /tmp/umask-0002)"
+          h22="$(bash scripts/tree-hash.sh /tmp/umask-0022)"
+          h77="$(bash scripts/tree-hash.sh /tmp/umask-0077)"
+          echo "0002: $h2"
+          echo "0022: $h22"
+          echo "0077: $h77"
+          [ "$h2" = "$h22" ] && [ "$h2" = "$h77" ] || {
+              echo "哈希随 umask 变化——会把权限差异误报成内容被篡改" >&2; exit 1; }
+          echo "三种 umask 结果一致"
+
+      - name: 可执行位仍参与哈希（不能被 umask 修复顺手抹掉）
+        run: |
+          # 上面放宽了权限位，必须确认「脚本丢了 x 位」仍能被检出，
+          # 否则这次修复就变成了「什么都验不出来」。
+          set -euo pipefail
+          rm -rf /tmp/execbit && mkdir -p /tmp/execbit
+          git archive --format=tar v0.1.1 | tar -x -C /tmp/execbit
+          before="$(bash scripts/tree-hash.sh /tmp/execbit)"
+          chmod -x /tmp/execbit/install.sh
+          after="$(bash scripts/tree-hash.sh /tmp/execbit)"
+          echo "原样      : $before"
+          echo "去掉 x 位 : $after"
+          [ "$before" != "$after" ] || {
+              echo "可执行位变化没被检出" >&2; exit 1; }
+          chmod +x /tmp/execbit/install.sh
+          [ "$(bash scripts/tree-hash.sh /tmp/execbit)" = "$before" ] || {
+              echo "恢复 x 位后哈希没有还原" >&2; exit 1; }
+          echo "可执行位参与哈希，且可还原"
+
+      - name: bootstrap.sh 内嵌的哈希算法与 scripts/tree-hash.sh 一致
+        run: |
+          # 两处实现必须给出同一个值，否则「本地算的」和「用户机器上算的」
+          # 会对不上，而症状是「内容被篡改」——最容易查错方向的一类问题。
+          set -euo pipefail
+          work="$(mktemp -d)"
+          git archive --format=tar HEAD | tar -x -C "$work"
+          cp checksums.txt bootstrap.sh "$work/"
+          cp scripts/tree-hash.sh "$work/scripts/"
+
+          from_script="$(bash scripts/tree-hash.sh "$work")"
+
+          python3 - "$work" <<'PY' > /tmp/from-bootstrap.txt
+          import pathlib, re, subprocess, sys, tempfile
+
+          bootstrap = pathlib.Path("bootstrap.sh").read_text(encoding="utf-8")
+          m = re.search(r"(tree_hash\(\) \{.*?\n\})", bootstrap, re.S)
+          if not m:
+              sys.exit("bootstrap.sh 里找不到 tree_hash 函数")
+          script = "set -euo pipefail\n" + m.group(1) + f'\ntree_hash "{sys.argv[1]}"\n'
+          f = pathlib.Path(tempfile.mkdtemp()) / "h.sh"
+          f.write_text(script, encoding="utf-8")
+          out = subprocess.run(["bash", str(f)], capture_output=True, text=True)
+          if out.returncode != 0:
+              sys.exit(f"运行 bootstrap 的 tree_hash 失败: {out.stderr}")
+          print(out.stdout.strip())
+          PY
+
+          from_bootstrap="$(cat /tmp/from-bootstrap.txt)"
+          echo "scripts/tree-hash.sh : $from_script"
+          echo "bootstrap.sh 内嵌    : $from_bootstrap"
+          [ "$from_script" = "$from_bootstrap" ] || {
+              echo "两处哈希实现结果不同" >&2; exit 1; }
+          echo "一致"
+
   configs:
     name: 配置校验
     runs-on: ubuntu-latest
