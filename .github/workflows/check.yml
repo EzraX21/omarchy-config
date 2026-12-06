@@ -120,6 +120,48 @@ jobs:
           [ "$h1" = "$h3" ] || { echo "checksums.txt 被算进了内容哈希"; exit 1; }
           echo "自指文件已排除"
 
+      - name: 内容哈希不受 umask 影响
+        run: |
+          # 解包权限受 umask 影响：同一份内容在 umask 0002 是 775、0022 是 755。
+          # 曾经把完整 mode 算进哈希，结果本机（0002）与 CI（0022）算出不同的值，
+          # 症状是「内容被篡改」——但文件一个字节都没变。这条断言钉住这个坑。
+          set -euo pipefail
+          for u in 0002 0022 0077; do
+              rm -rf "/tmp/umask-$u"
+              mkdir -p "/tmp/umask-$u"
+              ( umask "$u"; git archive --format=tar v0.1.1 | tar -x -C "/tmp/umask-$u" )
+              echo "umask $u  install.sh 权限=$(stat -c '%a' "/tmp/umask-$u/install.sh")"
+          done
+
+          h2="$(bash scripts/tree-hash.sh /tmp/umask-0002)"
+          h22="$(bash scripts/tree-hash.sh /tmp/umask-0022)"
+          h77="$(bash scripts/tree-hash.sh /tmp/umask-0077)"
+          echo "0002: $h2"
+          echo "0022: $h22"
+          echo "0077: $h77"
+          [ "$h2" = "$h22" ] && [ "$h2" = "$h77" ] || {
+              echo "哈希随 umask 变化——会把权限差异误报成内容被篡改" >&2; exit 1; }
+          echo "三种 umask 结果一致"
+
+      - name: 可执行位仍参与哈希（不能被 umask 修复顺手抹掉）
+        run: |
+          # 上面放宽了权限位，必须确认「脚本丢了 x 位」仍能被检出，
+          # 否则这次修复就变成了「什么都验不出来」。
+          set -euo pipefail
+          rm -rf /tmp/execbit && mkdir -p /tmp/execbit
+          git archive --format=tar v0.1.1 | tar -x -C /tmp/execbit
+          before="$(bash scripts/tree-hash.sh /tmp/execbit)"
+          chmod -x /tmp/execbit/install.sh
+          after="$(bash scripts/tree-hash.sh /tmp/execbit)"
+          echo "原样      : $before"
+          echo "去掉 x 位 : $after"
+          [ "$before" != "$after" ] || {
+              echo "可执行位变化没被检出" >&2; exit 1; }
+          chmod +x /tmp/execbit/install.sh
+          [ "$(bash scripts/tree-hash.sh /tmp/execbit)" = "$before" ] || {
+              echo "恢复 x 位后哈希没有还原" >&2; exit 1; }
+          echo "可执行位参与哈希，且可还原"
+
       - name: bootstrap.sh 内嵌的哈希算法与 scripts/tree-hash.sh 一致
         run: |
           # 两处实现必须给出同一个值，否则「本地算的」和「用户机器上算的」
