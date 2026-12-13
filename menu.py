@@ -3,7 +3,14 @@
 # requires-python = ">=3.9"
 # dependencies = ["questionary>=2.0,<3"]
 # ///
-"""omarchy-config 交互菜单 —— 用 questionary 选择要应用的层与变体。
+"""omarchy-config 交互菜单 —— 样式与分类对齐 shorin 原脚本。
+
+视觉语言取自 shorin-arch-setup 的 scripts/00-utils.sh：
+  · banner：青色方块字 + `:: tagline ::`
+  · section：紫色圆角框（标题白粗体、副标题青色）
+  · hr：灰色横线
+  · log：`   ➜ 文本`；success：`   ✔ 绿色文本`；warn：`   ⚠ 黄色文本`
+  · 菜单项带 `[n]` 序号，推荐项标黄色 `(推荐)`，指针为 `>`
 
 依赖由 uv 管理（PEP 723 内联在本文件头部）：
 
@@ -17,23 +24,117 @@
     ./menu.py --all --variant kde
     ./menu.py --action doctor       执行 install.sh 的某个子命令
 
-非交互场景（CI、无 TTY、没装 questionary）必须给 --only/--all，并自动按
-「预览 → 不写入」的方式跑，除非显式加 --yes。
-
-没有 uv 时的退路：pip install questionary，然后 python3 menu.py。
+非交互场景（CI、无 TTY）必须给 --only/--all/--group，否则拒绝运行（退出码 2）。
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+
+# ------------------------------------------------------------------------------
+# 配色与符号：与 shorin scripts/00-utils.sh 一致
+# ------------------------------------------------------------------------------
+NC = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+H_RED = "\033[1;31m"
+H_GREEN = "\033[1;32m"
+H_YELLOW = "\033[1;33m"
+H_BLUE = "\033[1;34m"
+H_PURPLE = "\033[1;35m"
+H_CYAN = "\033[1;36m"
+H_WHITE = "\033[1;37m"
+H_GRAY = "\033[1;90m"
+
+TICK = f"{H_GREEN}✔{NC}"
+CROSS = f"{H_RED}✘{NC}"
+INFO = f"{H_BLUE}ℹ{NC}"
+WARN = f"{H_YELLOW}⚠{NC}"
+ARROW = f"{H_CYAN}➜{NC}"
+
+_use_color = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+
+
+def _c(code: str) -> str:
+    return code if _use_color else ""
+
+
+def _w(text: str) -> int:
+    """终端显示宽度：CJK / 全角算 2。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def _pad(text: str, width: int) -> str:
+    return text + " " * max(0, width - _w(text))
+
+
+def log(msg: str) -> None:
+    print(f"   {_c(H_CYAN)}➜{_c(NC)} {msg}")
+
+
+def success(msg: str) -> None:
+    print(f"   {_c(H_GREEN)}✔{_c(NC)} {_c(H_GREEN)}{msg}{_c(NC)}")
+
+
+def warn(msg: str) -> None:
+    print(f"   {_c(H_YELLOW)}⚠{_c(NC)} {_c(H_YELLOW)}{msg}{_c(NC)}")
+
+
+def error(msg: str) -> None:
+    print(f"   {_c(H_RED)}✘{_c(NC)} {_c(H_RED)}{msg}{_c(NC)}", file=sys.stderr)
+
+
+def hr(width: int = 78) -> None:
+    print(f"{_c(H_GRAY)}{'─' * width}{_c(NC)}")
+
+
+def section(title: str, subtitle: str = "") -> None:
+    """紫色圆角框，格式与 shorin 的 section() 相同。"""
+    c, b, w, cy, nc = _c(H_PURPLE), _c(BOLD), _c(H_WHITE), _c(H_CYAN), _c(NC)
+    print()
+    print(f"{c}╭{'─' * 78}╮{nc}")
+    print(f"{c}│{nc} {b}{w}{title}{nc}")
+    if subtitle:
+        print(f"{c}│{nc} {cy}{subtitle}{nc}")
+    print(f"{c}╰{'─' * 78}╯{nc}")
+
+
+BANNER = r"""
+  ██████  ███    ███  █████  ██████   ██████ ██   ██ ██    ██
+ ██    ██ ████  ████ ██   ██ ██   ██ ██      ██   ██  ██  ██
+ ██    ██ ██ ████ ██ ███████ ██████  ██      ███████   ████
+ ██    ██ ██  ██  ██ ██   ██ ██   ██ ██      ██   ██    ██
+  ██████  ██      ██ ██   ██ ██   ██  ██████ ██   ██    ██
+"""
+
+
+def banner() -> None:
+    print(f"{_c(H_CYAN)}{BANNER}{_c(NC)}")
+    print(f"{_c(DIM)}   :: Omarchy Config Layers ::{_c(NC)}")
+    print()
+
+
+# ------------------------------------------------------------------------------
+# 分类：对齐原脚本「按用途分组」的做法
+# ------------------------------------------------------------------------------
+CATEGORIES: list[tuple[str, list[str]]] = [
+    ("系统与外观", ["01-fastfetch", "02-fontconfig", "07-gtk", "17-starship",
+                    "18-mimeapps", "19-qq-flags", "20-environment-d", "22-xsettingsd", "23-vimrc"]),
+    ("终端", ["05-fish", "09-foot", "10-kitty", "11-ghostty"]),
+    ("输入法", ["06-fcitx5"]),
+    ("桌面组件", ["04-noctalia", "12-mako", "13-fuzzel", "14-satty", "15-thunar",
+                  "16-waybar", "21-scripts"]),
+    ("应用", ["03-vscode", "08-mpv"]),
+    ("桌面环境", ["24-niri", "25-labwc", "26-xfce4", "27-xdg-portal", "28-plasma"]),
+]
 
 DESCRIPTIONS = {
     "01-fastfetch": "fastfetch 信息面板",
@@ -59,12 +160,15 @@ DESCRIPTIONS = {
     "21-scripts": "辅助脚本",
     "22-xsettingsd": "xsettingsd",
     "23-vimrc": ".vimrc",
-    "24-niri": "niri 配置（桌面）",
-    "25-labwc": "labwc 配置（桌面）",
-    "26-xfce4": "xfce4 配置（桌面）",
-    "27-xdg-portal": "xdg-desktop-portal（桌面）",
-    "28-plasma": "Plasma 配置（桌面）",
+    "24-niri": "niri 配置",
+    "25-labwc": "labwc 配置",
+    "26-xfce4": "xfce4 配置",
+    "27-xdg-portal": "xdg-desktop-portal",
+    "28-plasma": "Plasma 配置",
 }
+
+# Omarchy 上最常用的一批，列表里标 (推荐)
+RECOMMENDED = {"01-fastfetch", "02-fontconfig", "05-fish", "06-fcitx5", "07-gtk", "09-foot"}
 
 
 @dataclass
@@ -81,9 +185,12 @@ class Layer:
     def is_tree(self) -> bool:
         return (self.path / "layer.conf").is_file()
 
+    @property
+    def recommended(self) -> bool:
+        return self.name in RECOMMENDED
+
 
 def read_conf(path: Path) -> dict[str, str]:
-    """解析 layer.conf 里的 KEY="VALUE" 行，不执行 shell。"""
     conf: dict[str, str] = {}
     if not path.is_file():
         return conf
@@ -97,7 +204,6 @@ def read_conf(path: Path) -> dict[str, str]:
 
 
 def count_files(layer: Layer) -> int:
-    """树层数 files/；自有布局的层（01–03）数目录里的配置文件。"""
     base = layer.path / "files"
     if base.is_dir():
         return sum(1 for p in base.rglob("*") if p.is_file())
@@ -105,7 +211,8 @@ def count_files(layer: Layer) -> int:
     return sum(
         1
         for p in layer.path.rglob("*")
-        if p.is_file() and p.name not in skip and p.suffix in {".jsonc", ".json", ".conf", ".tpl", ".toml"}
+        if p.is_file() and p.name not in skip
+        and p.suffix in {".jsonc", ".json", ".conf", ".tpl", ".toml"}
     )
 
 
@@ -135,8 +242,7 @@ def apply_one(layer: Layer, variant: str | None, dry: bool) -> tuple[bool, str]:
     if variant and layer.is_tree:
         args += ["--variant", variant]
     proc = subprocess.run(args, capture_output=True, text=True)
-    out = (proc.stdout or "") + (proc.stderr or "")
-    return proc.returncode == 0, out.strip()
+    return proc.returncode == 0, ((proc.stdout or "") + (proc.stderr or "")).strip()
 
 
 def load_questionary():
@@ -147,29 +253,70 @@ def load_questionary():
     return questionary
 
 
+def style(questionary):
+    from prompt_toolkit.styles import Style  # noqa: PLC0415
+
+    return Style([
+        ("qmark", "fg:#00ffff bold"),
+        ("question", "bold"),
+        ("pointer", "fg:#00ffff bold"),
+        ("highlighted", "fg:#00ffff bold"),
+        ("selected", "fg:#00ff00"),
+        ("separator", "fg:#666666"),
+        ("instruction", "fg:#888888"),
+        ("checkbox", "fg:#00ffff"),
+    ])
+
+
+def list_row(index: int, layer: Layer, color: bool = True) -> str:
+    """`[n] 名字  说明  变体数  推荐` —— 对齐 fzf 列表的编号与标记风格。"""
+    num = _pad(f"[{index}]", 5)
+    name = _pad(layer.name, 18)
+    desc = _pad(layer.desc, 26)
+    var = _pad(f"[{len(layer.variants)} 变体]" if layer.variants else "", 10)
+    rec = f"{_c(H_YELLOW)}(推荐){_c(NC)}" if (layer.recommended and color) else \
+          ("(推荐)" if layer.recommended else "")
+    return f"{num} {name} {desc}{var}{rec}".rstrip()
+
+
 def print_layers(layers: list[Layer]) -> None:
-    common = [layer for layer in layers if layer.group == "common"]
-    desktop = [layer for layer in layers if layer.group != "common"]
-    for title, group in (("common（默认应用）", common), ("desktop（桌面专属）", desktop)):
-        print(f"\n{title}")
-        for layer in group:
-            variants = f"  变体: {', '.join(layer.variants)}" if layer.variants else ""
-            print(f"  {layer.name:<18} {layer.files:>4} 文件  {layer.desc}{variants}")
-    print(f"\n共 {len(layers)} 层")
+    by_name = {layer.name: layer for layer in layers}
+    banner()
+    for title, names in CATEGORIES:
+        present = [by_name[n] for n in names if n in by_name]
+        if not present:
+            continue
+        section(title, f"{len(present)} 个层")
+        for idx, layer in enumerate(present, 1):
+            print(f"   {list_row(idx, layer)}")
+    rest = [layer for layer in layers if layer.name not in {n for _, ns in CATEGORIES for n in ns}]
+    if rest:
+        section("其它", f"{len(rest)} 个层")
+        for idx, layer in enumerate(rest, 1):
+            print(f"   {list_row(idx, layer)}")
+    print()
+    hr()
+    print(f"   共 {len(layers)} 层")
 
 
 def interactive(layers: list[Layer], dry: bool) -> int:
     q = load_questionary()
     if q is None:
-        print("没有 questionary。任选其一：", file=sys.stderr)
-        print("  uv run menu.py                       # 自动装依赖（推荐）", file=sys.stderr)
-        print("  uv sync && uv run menu.py            # 用项目锁文件", file=sys.stderr)
-        print("  omarchy pkg aur add python-questionary", file=sys.stderr)
-        print("不用菜单：./menu.py --list / --only <层> / --all", file=sys.stderr)
+        error("没有 questionary")
+        print("   uv run menu.py                       # 自动装依赖（推荐）", file=sys.stderr)
+        print("   uv sync && uv run menu.py            # 用项目锁文件", file=sys.stderr)
+        print("   omarchy pkg aur add python-questionary", file=sys.stderr)
         return 2
 
+    st = style(q)
+    banner()
+
     action = q.select(
-        "要做什么？",
+        "选择操作",
+        qmark="➜",
+        pointer=">",
+        style=st,
+        instruction="(J/K 或 ↑↓ 移动, 回车 确认)",
         choices=[
             q.Choice("应用配置层", value="apply"),
             q.Choice("查看所有层", value="list"),
@@ -192,23 +339,32 @@ def interactive(layers: list[Layer], dry: bool) -> int:
             args.append("--dry-run")
         return subprocess.call(args)
 
+    by_name = {layer.name: layer for layer in layers}
     choices = []
-    for layer in layers:
-        variants = f"  [{len(layer.variants)} 变体]" if layer.variants else ""
-        choices.append(
-            q.Choice(
-                f"{layer.name:<18} {layer.desc}{variants}",
-                value=layer.name,
-                checked=layer.group == "common",
+    for title, names in CATEGORIES:
+        present = [by_name[n] for n in names if n in by_name]
+        if not present:
+            continue
+        choices.append(q.Separator(f"── {title} ──"))
+        for idx, layer in enumerate(present, 1):
+            choices.append(
+                q.Choice(
+                    list_row(idx, layer, color=False),
+                    value=layer.name,
+                    checked=layer.group == "common",
+                )
             )
-        )
+    section("选择要应用的层", "空格 勾选 · a 全选 · i 反选 · 回车 确认")
     picked = q.checkbox(
-        "选择要应用的层（空格选择，回车确认）",
+        "",
+        qmark="",
+        pointer=">",
+        style=st,
         choices=choices,
-        instruction="(↑↓ 移动，空格 勾选，a 全选，i 反选，回车 确认)",
+        instruction="(↑↓ 移动, 空格 勾选, a 全选, i 反选, 回车 确认)",
     ).ask()
     if not picked:
-        print("没有选中任何层。")
+        warn("没有选中任何层")
         return 0
 
     selected = [layer for layer in layers if layer.name in picked]
@@ -218,38 +374,38 @@ def interactive(layers: list[Layer], dry: bool) -> int:
         if not layer.variants:
             continue
         variant = q.select(
-            f"{layer.name} 用哪个变体？",
+            f"{layer.name} 用哪个变体",
+            qmark="➜",
+            pointer=">",
+            style=st,
             choices=["canonical（默认）"] + layer.variants,
             default="canonical（默认）",
+            instruction="(回车 确认)",
         ).ask()
         if variant is None:
-            print("已取消。")
+            warn("已取消")
             return 0
         if not variant.startswith("canonical"):
             variants[layer.name] = variant
 
-    print("\n将要应用：")
+    section("即将应用", f"{len(selected)} 层")
     for layer in selected:
-        suffix = f"（{variants[layer.name]}）" if layer.name in variants else ""
-        print(f"  {layer.name:<18} {layer.desc}{suffix}")
+        suffix = f"（变体 {variants[layer.name]}）" if layer.name in variants else ""
+        print(f"   {ARROW if _use_color else '➜'} {layer.name:<18} {layer.desc}{suffix}")
 
-    if not q.confirm("先跑一次预览（--dry-run）？", default=True).ask():
-        preview = False
-    else:
-        preview = True
-
-    if preview:
-        print()
+    if q.confirm("先跑一次预览（--dry-run）？", qmark="➜", style=st, default=True).ask():
+        section("预览", "--dry-run，不写文件")
         for layer in selected:
-            ok, out = apply_one(layer, variants.get(layer.name), True)
+            _, out = apply_one(layer, variants.get(layer.name), True)
             print(out)
             print()
 
-    if not q.confirm(f"确认写入 {len(selected)} 层到 ~/.config？", default=False).ask():
-        print("已取消，没有写入。")
+    if not q.confirm(f"确认写入 {len(selected)} 层到 ~/.config？", qmark="➜", style=st,
+                     default=False).ask():
+        warn("已取消，没有写入")
         return 0
 
-    print()
+    section("应用", f"{len(selected)} 层")
     failed: list[str] = []
     for layer in selected:
         ok, out = apply_one(layer, variants.get(layer.name), False)
@@ -259,9 +415,9 @@ def interactive(layers: list[Layer], dry: bool) -> int:
             failed.append(layer.name)
 
     if failed:
-        print(f"失败：{', '.join(failed)}", file=sys.stderr)
+        error(f"失败：{', '.join(failed)}")
         return 1
-    print(f"完成：{len(selected)} 层已应用。")
+    success(f"完成：{len(selected)} 层已应用")
     return 0
 
 
@@ -280,7 +436,7 @@ def main() -> int:
 
     layers = discover()
     if not layers:
-        print("没有找到任何层", file=sys.stderr)
+        error("没有找到任何层")
         return 1
     if args.list:
         print_layers(layers)
@@ -296,7 +452,7 @@ def main() -> int:
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
         unknown = wanted - {layer.name for layer in layers}
         if unknown:
-            print(f"未知层：{', '.join(sorted(unknown))}", file=sys.stderr)
+            error(f"未知层：{', '.join(sorted(unknown))}")
             return 1
         selected = [layer for layer in layers if layer.name in wanted]
     elif args.all:
@@ -305,7 +461,7 @@ def main() -> int:
         selected = [layer for layer in layers if layer.group == args.group]
     else:
         if not sys.stdin.isatty():
-            print("非交互环境：请用 --only/--all/--group，或 --list 查看层。", file=sys.stderr)
+            error("非交互环境：请用 --only/--all/--group，或 --list 查看层")
             return 2
         return interactive(layers, args.dry_run)
 
@@ -320,10 +476,10 @@ def main() -> int:
             failed.append(layer.name)
 
     if failed:
-        print(f"失败：{', '.join(failed)}", file=sys.stderr)
+        error(f"失败：{', '.join(failed)}")
         return 1
     if dry and not args.dry_run:
-        print("（只做了预览；加 --yes 才会写入）")
+        warn("只做了预览；加 --yes 才会写入")
     return 0
 
 

@@ -286,6 +286,26 @@ env HOME="$FISH_HOME" XDG_CONFIG_HOME="$FISH_HOME/.config" PATH="$STUB:$PATH" \
 assert_eq "$(find "$FISH_HOME/.config/fish" -maxdepth 1 -name '*.bak.*' | wc -l)" 0 \
     "fish 重复应用不产生备份"
 
+printf '\n\033[1m14. 菜单分类与样式\033[0m\n'
+MenuDir="$ROOT"
+if menu_out="$(cd "$MenuDir" && python3 menu.py --list 2>&1)"; then
+    ok "menu.py --list 退出码 0"
+else
+    bad "menu.py --list 失败"
+fi
+for expect in "系统与外观" "终端" "输入法" "桌面组件" "应用" "桌面环境" "(推荐)"; do
+    if printf '%s' "$menu_out" | grep -qF -- "$expect"; then
+        ok "菜单包含分类/标记：$expect"
+    else
+        bad "菜单缺少：$expect"
+    fi
+done
+if printf '%s' "$menu_out" | grep -q '^\[' 2>/dev/null; then
+    bad "非 TTY 输出不应含 ANSI 色码"
+else
+    ok "非 TTY 输出无 ANSI 色码"
+fi
+
 printf '\n\033[1m结果\033[0m\n'
 printf '  %d 通过, %d 失败\n\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
