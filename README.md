@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/EzraX21/omarchy-config/main/bootstr
 ```
 
 `bootstrap.sh` 只做三件事：下载对应版本的 tarball 到临时目录 → **校验内容哈希** → 执行 `install.sh`。
-不需要 root（`font` 子命令除外，它会调 pacman），写入 `~/.config` 之前都会自动备份。
+不需要 root（`font` 子命令除外，它会调 `omarchy pkg add`），写入 `~/.config` 之前都会自动备份。
 
 ### 校验
 
@@ -132,6 +132,55 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 > 图形 logo 也只能退化成方块。完整效果运行 `./install.sh` 后自己看。
 > 想补真截图：在 foot 里跑 `fastfetch`，用 `omarchy capture screenshot` 存到 `docs/images/` 即可。
 
+## Omarchy 适配
+
+这个项目只在 Omarchy（Arch + Hyprland）上做系统操作，并且**一律通过 omarchy CLI**，
+不直接调 `pacman` / `yay` / `paru`：
+
+| 用途 | 本项目的做法 | 不会用 |
+|---|---|---|
+| 装字体包 | `omarchy pkg add maplemono-nf-cn` | ~~`pacman -S`~~ / ~~`yay -S`~~ |
+| 装 AUR 包 | `omarchy pkg aur add <pkg>` | ~~`yay -S`~~ |
+| 查包状态 | `omarchy pkg present <pkg>` | ~~`pacman -Q`~~ |
+| 卸包 | `omarchy pkg drop <pkg>` | ~~`pacman -Rns`~~ |
+| **系统更新** | **`omarchy update`** | **~~`pacman -Syu`~~ / ~~`yay -Syu`~~** |
+| 设字体 | `omarchy font set <family>` | ~~手改各终端配置~~ |
+| 重启组件 | `omarchy restart shell\|terminal` | ~~`pkill`~~ |
+
+### 更新系统
+
+```bash
+./install.sh update          # 等价于 omarchy update（会先建快照）
+./install.sh update --yes    # 跳过确认
+./install.sh update --dry-run
+```
+
+**不要**用 `pacman -Syu` 或 `yay -Syu`。Omarchy 的更新会在升级前建快照、升级后跑 migrations 和配置更新，
+并且它会**主动挡住**直接的系统升级；绕过它等于跳过快照与迁移，出问题无法回滚。
+
+### 在非 Omarchy 系统上
+
+四层配置本身是纯文件替换，不依赖 Omarchy：
+
+```bash
+./apply-all.sh          # 01–04 层照常工作
+```
+
+需要系统操作（`font` / `update`）时会明确报错并给出指引。两个逃生开关：
+
+| 变量 | 作用 |
+|---|---|
+| `OMARCHY_FORCE=1` | 缺 omarchy 时也继续（仅对纯配置操作有意义） |
+| `OMARCHY_DISABLE=1` | 假装没有 omarchy（测试用，也避免误触发真实更新） |
+
+### 体检
+
+```bash
+./install.sh doctor
+```
+
+打印 Omarchy 版本与更新渠道、依赖命令（`curl` `python3` `fc-list` `fc-cache`）、更新方式，以及四层的落地状态。
+
 ## 4 层结构
 
 每层 = **一个可直接替换的配置文件** + **一个替换脚本**；根目录再给一个总脚本。
@@ -173,6 +222,8 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 | `./install.sh noctalia` | 只替换 04 层 |
 | `./install.sh ff` | 只装 `~/.local/bin/ff` 与 `.bashrc` 集成 |
 | `./install.sh font` | 装 Maple Mono NF 并全局应用（`omarchy pkg add`，需 sudo） |
+| `./install.sh update` | 系统更新：`omarchy update`（先建快照 + 跑 migrations） |
+| `./install.sh doctor` | 检查 Omarchy 版本、依赖命令、四层状态 |
 | `./install.sh status` | 打印每一层的状态 |
 | `./install.sh uninstall` | 还原：优先回滚备份，其次删除；字体单独确认 |
 | `./install.sh help` | 用法 |
@@ -247,7 +298,7 @@ scripts/fastfetch-random-wife.sh --nsfw     # NSFW 图源（缓存目录不同�
 字体（`./install.sh font`）：
 
 ```
-/usr/share/fonts/…                         ← 由 pacman 包安装（系统级）
+/usr/share/fonts/…                         ← 由 omarchy pkg add 安装（系统级）
 ~/.config/fontconfig/fonts.conf            ← 02 层
 ~/.config/{foot,alacritty,kitty,ghostty}/   ← omarchy font set 写字体行
 dconf (gsettings)                          ← GTK 字体键
@@ -263,7 +314,7 @@ dconf (gsettings)                          ← GTK 字体键
 - 四层配置：有新备份就回滚，没有就删除（删掉后系统 `/etc` 配置自动接管）；
 - `ff` 与 `.bashrc` 集成块：删除；
 - 字体：单独确认。删 `fonts.conf`、把 `omarchy font set` 切回 JetBrainsMono、gsettings 回 Adwaita。
-  **字体包本身不删除**（`pacman -Rns maplemono-nf-cn` 需自己执行）。
+  **字体包本身不删除**（需要时：`omarchy pkg drop maplemono-nf-cn`）。
 
 ## 自测与 CI
 

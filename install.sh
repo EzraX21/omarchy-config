@@ -15,6 +15,8 @@
 #   ./install.sh noctalia          只替换 04 层
 #   ./install.sh ff                只装 ff 包装器
 #   ./install.sh font              装 Maple 字体包 + 终端字体 + 02/03 两层
+#   ./install.sh update            系统更新（omarchy update，先快照）
+#   ./install.sh doctor            检查 Omarchy 环境与各层状态
 #   ./install.sh status            查看当前状态
 #   ./install.sh uninstall         还原（优先回滚备份）
 #
@@ -64,9 +66,14 @@ run() {
 confirm() {
     if [ "$ASSUME_YES" -eq 1 ] || [ "$DRY_RUN" -eq 1 ]; then return 0; fi
     local a
-    read -r -p "  $1 [y/N] " a </dev/tty || return 1
+    read -r -p "  $1 [y/N] " a 2>/dev/null </dev/tty || return 1
     [[ "${a:-}" =~ ^[Yy]$ ]]
 }
+
+# --- Omarchy 适配层 ------------------------------------------------------------
+# 所有系统操作（装包/更新/重启组件）都经由它走 omarchy CLI，不直接调 pacman
+# shellcheck source=lib/omarchy.sh
+source "$ROOT/lib/omarchy.sh"
 
 # --- 层调度 --------------------------------------------------------------------
 
@@ -137,9 +144,49 @@ install_font() {
     bash "$ROOT/scripts/font-setup.sh" "${args[@]}"
 }
 
+# --- 诊断 ----------------------------------------------------------------------
+show_doctor() {
+    say "Omarchy 环境检查"
+    if omarchy_available; then
+        info "omarchy   : $(command -v omarchy)"
+        info "版本      : $(omarchy_version)"
+        local channel
+        channel=$(omarchy channel current 2>/dev/null | head -1 || true)
+        if [ -n "$channel" ] && [ "$channel" != "unknown" ]; then
+            info "更新渠道  : $channel"
+        fi
+    else
+        warn "未检测到 omarchy 命令：系统操作（font/update）不可用，apply-all.sh 仍可用"
+    fi
+
+    info "--- 依赖命令 ---"
+    local c
+    for c in curl python3 fc-list fc-cache; do
+        if command -v "$c" >/dev/null 2>&1; then
+            info "$(printf '%-9s' "$c"): $(command -v "$c")"
+        else
+            warn "$(printf '%-9s' "$c"): 缺失"
+        fi
+    done
+
+    info "--- 系统更新方式 ---"
+    if omarchy_available; then
+        info "omarchy update（先快照；不要用 pacman -Syu / yay -Syu —— Omarchy 会挡住）"
+    else
+        warn "无 omarchy，本项目不提供更新命令"
+    fi
+
+    show_status
+}
+
 # --- 状态 ----------------------------------------------------------------------
 show_status() {
     say "omarchy-config v$VERSION"
+    if omarchy_available; then
+        printf '  %-18s %s\n' "Omarchy" "${C_G}$(omarchy_version)${C_N}"
+    else
+        printf '  %-18s %s\n' "Omarchy" "${C_Y}未检测到 omarchy${C_N}"
+    fi
     printf '  %-18s %s\n' "配置目录" "$CONFIG_HOME"
 
     local layer_label
@@ -248,7 +295,7 @@ do_uninstall() {
                 run gsettings set org.gnome.desktop.interface font-name 'Adwaita Sans 11' || true
                 run gsettings set org.gnome.desktop.interface monospace-font-name 'Adwaita Mono 11' || true
             fi
-            info "字体包本身（/usr/share/fonts）未删除，需要时手动 pacman -Rns"
+            info "字体包本身未删除；需要时：omarchy pkg drop maplemono-nf-cn"
         else
             info "保留字体设置"
         fi
@@ -260,7 +307,7 @@ do_uninstall() {
 # --- 参数解析 ------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
-        all|fastfetch|fontconfig|vscode|noctalia|ff|font|status|uninstall) CMD="$1" ;;
+        all|fastfetch|fontconfig|vscode|noctalia|ff|font|update|doctor|status|uninstall) CMD="$1" ;;
         help|-h|--help)
             awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0" \
                 | grep -vE '^=+$'
@@ -282,6 +329,11 @@ case "$CMD" in
     noctalia)   apply_layer 04-noctalia ;;
     ff)         install_ff ;;
     font)       install_font ;;
+    update)
+        confirm "现在执行 omarchy update？会先建快照再升级（不要用 pacman -Syu）" || die "已取消"
+        system_update
+        ;;
+    doctor)     show_doctor ;;
     status)     show_status ;;
     uninstall)  do_uninstall ;;
     all)

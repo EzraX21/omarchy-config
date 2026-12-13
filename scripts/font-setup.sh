@@ -50,14 +50,21 @@ run() {
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
+# 系统操作（装包）统一走 omarchy CLI
+# shellcheck source=../lib/omarchy.sh
+source "$ROOT/lib/omarchy.sh"
+
 # ------------------------------------------------------------------------------
 say "1/6 检查 Maple 字体"
 if fc-list 2>/dev/null | grep -qi 'Maple Mono'; then
     echo "已安装，跳过"
+elif pkg_present "$PKG"; then
+    echo "包 $PKG 已安装但 fc-list 还没认到，刷新字体缓存"
+    run fc-cache -f >/dev/null 2>&1 || true
 else
-    command -v omarchy >/dev/null 2>&1 || die "找不到 omarchy 命令，无法自动装包"
+    require_omarchy "安装字体包 $PKG" || die "需要 Omarchy 才能装包；也可手动：omarchy pkg add $PKG"
     echo "通过 omarchy 仓库安装 $PKG（会提示输入密码）"
-    run omarchy pkg add "$PKG" || die "安装失败。可手动试：yay -S $PKG"
+    pkg_add "$PKG" || die "安装失败。可手动试：omarchy pkg add $PKG"
     [ "$DRY_RUN" -eq 1 ] || fc-cache -f >/dev/null 2>&1 || true
 fi
 

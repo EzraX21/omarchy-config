@@ -32,6 +32,7 @@ bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 | `03-vscode/` | `settings.json` 片段（会被深合并） | 只放要合并的键 |
 | `04-noctalia/` | matugen 模板 + 注册片段 | 属于 Noctalia，不要塞进 fastfetch |
 | `bin/ff` | 运行时工具（每次换图） | 不放配置 |
+| `lib/omarchy.sh` | Omarchy 适配层（pkg / update / restart） | 系统操作一律经它，见下 |
 | `bootstrap.sh` | 一键安装入口（下载 tarball → 执行 install.sh） | 默认跟随 `main`，别写死版本 |
 | `scripts/` | 较重的独立流程（字体、上游脚本） | 可单独执行并有 `--help` |
 | `tests/` | 自测与校验 | CI 跑的就是这两个 |
@@ -48,6 +49,15 @@ bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 
 - `logo.type` 是**渲染协议**（`sixel`/`kitty`/`chafa`），不是文件类型；写 `file` 会把图片当文本读；
 - **不要同时给 `width` 和 `height`**，图片会被拉伸；`preserveAspectRatio` 只对 iTerm 有效。
+
+## 系统操作约定（重要）
+
+- **所有系统操作必须走 omarchy CLI**，经由 `lib/omarchy.sh`：
+  `pkg_add` / `pkg_aur_add` / `pkg_present` / `pkg_drop` / `system_update` / `restart_component`。
+- **禁止**在脚本里直接调 `pacman` / `yay` / `paru`。`pacman -Syu` 在 Omarchy 上会被挡住，
+  且绕过快照与 migrations；更新只走 `omarchy update`（`./install.sh update`）。
+- 纯配置操作（写 `~/.config`）不要依赖 omarchy，这样非 Omarchy 上用 `apply-all.sh` 仍可用。
+- 需要 omarchy 的动作前调 `require_omarchy "描述"`，缺命令时报清晰错误而不是继续猜。
 
 ## 改脚本的约定
 

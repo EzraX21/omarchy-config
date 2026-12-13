@@ -46,10 +46,30 @@ mkdir -p "$HOME_DIR/.config/Code/User" "$HOME_DIR/.config/noctalia/templates"
 printf '{\n  "workbench.colorTheme": "Ristretto"\n}\n' > "$HOME_DIR/.config/Code/User/settings.json"
 
 # fc-list 假装什么都没装；omarchy/gsettings/fc-cache 只吞掉调用
-for stub in omarchy gsettings fc-cache fc-list fc-match; do
+for stub in gsettings fc-cache fc-list fc-match; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/$stub"
     chmod 755 "$STUB/$stub"
 done
+
+# omarchy 替身：只需模拟本项目用到的子命令
+cat > "$STUB/omarchy" <<'EOS'
+#!/usr/bin/env bash
+case "$1" in
+    version) echo "4.6.1-1" ;;
+    channel) echo "stable" ;;
+    pkg)
+        case "$2" in
+            present) exit 1 ;;          # 假装未安装，走安装分支
+            add|aur|drop) exit 0 ;;
+        esac
+        ;;
+    font)    exit 0 ;;
+    restart) exit 0 ;;
+    update)  echo "[stub] omarchy update $*" ;;
+esac
+exit 0
+EOS
+chmod 755 "$STUB/omarchy"
 
 FF="$HOME_DIR/.config/fastfetch/config.jsonc"
 MARKER="$HOME_DIR/.config/fastfetch/.omarchy-config-profile"
@@ -188,6 +208,51 @@ else
 fi
 assert_grep "$PLAIN_HOME/.config/Code/User/settings.json" "fontFamily" "纯 JSON 仍合并进字体键"
 assert_grep "$PLAIN_HOME/.config/Code/User/settings.json" "Ristretto" "合并保留用户原有键"
+
+printf '\n\033[1m12. Omarchy 适配\033[0m\n'
+doctor_out="$(run "$ROOT/install.sh" doctor 2>&1 || true)"
+case "$doctor_out" in
+    *"4.6.1-1"*) ok "doctor 读到 Omarchy 版本" ;;
+    *)           bad "doctor 未读到 Omarchy 版本" ;;
+esac
+case "$doctor_out" in
+    *"omarchy update"*) ok "doctor 说明更新走 omarchy update" ;;
+    *)                  bad "doctor 未说明更新方式" ;;
+esac
+
+if run "$ROOT/install.sh" update --dry-run >"$TMP/upd.txt" 2>&1; then
+    ok "update --dry-run 退出码 0"
+else
+    bad "update --dry-run 退出码非 0"
+fi
+if grep -q "omarchy update" "$TMP/upd.txt"; then ok "update 调的是 omarchy update"; else bad "update 未调用 omarchy update"; fi
+# 断言「真正要执行的命令是 omarchy」：dry-run 行以包管理器开头的都算违规
+if grep -qE '^[[:space:]]*\[dry-run\][[:space:]]+(sudo[[:space:]]+)?(pacman|yay|paru)' "$TMP/upd.txt"; then
+    bad "update 会直接调用 pacman/yay/paru"
+else
+    ok "update 不会直接调用 pacman/yay/paru"
+fi
+
+# 非交互且未加 --yes 时应取消，而不是直接升级
+run "$ROOT/install.sh" update >"$TMP/upd2.txt" 2>&1
+if [ $? -ne 0 ] && grep -q "已取消" "$TMP/upd2.txt"; then
+    ok "update 未加 --yes 时会取消"
+else
+    bad "update 未加 --yes 时没有取消"
+fi
+
+# 模拟非 Omarchy：系统操作必须拒绝，纯配置操作仍可用
+OMARCHY_DISABLE=1 run "$ROOT/install.sh" update --yes >"$TMP/upd3.txt" 2>&1
+if [ $? -ne 0 ] && grep -q "需要 Omarchy" "$TMP/upd3.txt"; then
+    ok "非 Omarchy 下 update 被拒绝"
+else
+    bad "非 Omarchy 下 update 未被拒绝"
+fi
+if OMARCHY_DISABLE=1 run "$ROOT/apply-all.sh" --dry-run >/dev/null 2>&1; then
+    ok "非 Omarchy 下 apply-all 仍可用（纯配置）"
+else
+    bad "非 Omarchy 下 apply-all 不可用"
+fi
 
 printf '\n\033[1m结果\033[0m\n'
 printf '  %d 通过, %d 失败\n\n' "$PASS" "$FAIL"

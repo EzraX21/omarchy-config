@@ -100,6 +100,22 @@ fastfetch 官方 schema 原文：
 Maple Mono 当 `sans-serif` 用在所有 GUI 上会得到明显的等宽观感。只想换终端和代码字体，
 就不要第 4、5 步（`scripts/font-setup.sh --no-gtk`，并跳过 fonts.conf 写入）。
 
+## Omarchy
+
+### 16. 系统更新只能用 `omarchy update`
+
+`pacman -Syu` / `yay -Syu` 在 Omarchy 上是被**主动挡住**的：Omarchy 的更新会先建快照，
+升级后还要跑 migrations 与配置更新。绕过它 = 没有快照、没有迁移，出问题无法回滚。
+脚本里因此把更新封装成 `./install.sh update` → `omarchy update -y`，并且默认要确认（`--yes` 跳过）。
+
+包管理同理走 `omarchy pkg add|aur add|drop|present`，不直接调 pacman/yay/paru。
+
+### 17. 前提是"在 Omarchy 上"
+
+四层配置（`apply-all.sh`）是纯文件替换，任何 Arch 都能跑；
+但 `font` / `update` 这类系统操作会先检查 `omarchy` 命令，缺失就直接报错并给出指引，
+不会退化成猜路径去调 pacman。
+
 ## 其他
 
 ### 14. 这个环境里 sudo 可能不可用
