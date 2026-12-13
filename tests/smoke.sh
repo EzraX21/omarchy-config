@@ -94,8 +94,8 @@ assert_grep "$MARKER" "omarchy" "profile 标记"
 assert_same "$ROOT/02-fontconfig/fonts.conf" "$FC" "02 fontconfig 落盘且内容一致"
 assert_grep "$VS" "fontFamily" "03 vscode 已合并字体键"
 assert_grep "$VS" "Ristretto" "03 vscode 保留了原有设置"
-assert_same "$ROOT/04-noctalia/templates/fastfetch-config.jsonc" "$NT" "04 noctalia 模板"
-assert_same "$ROOT/04-noctalia/user-templates.toml" "$NTL" "04 noctalia 注册片段"
+assert_same "$ROOT/04-noctalia/files/.config/noctalia/templates/fastfetch-config.jsonc" "$NT" "04 noctalia 模板"
+assert_same "$ROOT/04-noctalia/files/.config/noctalia/user-templates.toml" "$NTL" "04 noctalia 注册片段"
 assert_exec "$FF_BIN" "ff 已安装且可执行"
 assert_grep "$HOME_DIR/.bashrc" "omarchy-config" "shell 集成已写入"
 
@@ -253,6 +253,38 @@ if OMARCHY_DISABLE=1 run "$ROOT/apply-all.sh" --dry-run >/dev/null 2>&1; then
 else
     bad "非 Omarchy 下 apply-all 不可用"
 fi
+
+printf '\n\033[1m13. 全部层的可执行性与 fish 落地\033[0m\n'
+layer_count=0
+layer_fail=0
+for layer_dir in "$ROOT"/[0-9][0-9]-*/; do
+    [ -f "$layer_dir/apply.sh" ] || continue
+    layer_count=$((layer_count + 1))
+    if ! bash "$layer_dir/apply.sh" --dry-run >/dev/null 2>&1; then
+        bad "$(basename "$layer_dir") --dry-run 失败"
+        layer_fail=$((layer_fail + 1))
+    fi
+done
+[ "$layer_fail" -eq 0 ] && ok "全部 $layer_count 层 --dry-run 都通过"
+
+FISH_HOME="$TMP/home-fish"
+mkdir -p "$FISH_HOME/.config"
+: > "$FISH_HOME/.bashrc"
+if env HOME="$FISH_HOME" XDG_CONFIG_HOME="$FISH_HOME/.config" PATH="$STUB:$PATH" \
+       bash "$ROOT/05-fish/apply.sh" >/dev/null 2>&1; then
+    ok "05 fish 落地退出码 0"
+else
+    bad "05 fish 落地失败"
+fi
+assert_file "$FISH_HOME/.config/fish/config.fish" "fish config.fish"
+assert_file "$FISH_HOME/.config/fish/functions/f.fish" "fish functions"
+assert_no_grep "$FISH_HOME/.config/fish/config.fish" "/home/shorin" "fish 配置不含作者绝对路径"
+
+# 幂等：再跑一次不应产生备份
+env HOME="$FISH_HOME" XDG_CONFIG_HOME="$FISH_HOME/.config" PATH="$STUB:$PATH" \
+    bash "$ROOT/05-fish/apply.sh" >/dev/null 2>&1
+assert_eq "$(find "$FISH_HOME/.config/fish" -maxdepth 1 -name '*.bak.*' | wc -l)" 0 \
+    "fish 重复应用不产生备份"
 
 printf '\n\033[1m结果\033[0m\n'
 printf '  %d 通过, %d 失败\n\n' "$PASS" "$FAIL"

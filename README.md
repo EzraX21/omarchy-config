@@ -70,7 +70,8 @@ GitHub 不保证 archive 的字节稳定（换过压缩实现），字节 hash �
 git clone https://github.com/EzraX21/omarchy-config.git
 cd omarchy-config
 
-./apply-all.sh               # 只替换 4 层配置（最直接，不装 ff）
+./apply-all.sh               # 只替换配置（最直接，不装 ff）
+./install.sh fish            # fish 一键装好（含装包 + 设为登录 shell）
 ./install.sh                 # 4 层 + ff 包装器 + shell 集成
 ./install.sh font            # 可选：换字体（需要 sudo）
 ./install.sh status          # 看每一层装没装
@@ -181,34 +182,58 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 
 打印 Omarchy 版本与更新渠道、依赖命令（`curl` `python3` `fc-list` `fc-cache`）、更新方式，以及四层的落地状态。
 
-## 4 层结构
+## 分层结构
 
-每层 = **一个可直接替换的配置文件** + **一个替换脚本**；根目录再给一个总脚本。
+配置按**应用**分层：一个应用一个目录，目录里放**可直接复制的成品** + 一个 `apply.sh`。
+`NN-` 前缀决定应用顺序（数字小的先应用）。
 
-| 层 | 配置文件（可直接 `cp` 覆盖） | 替换脚本 | 目标 |
+| 层 | 应用 | 目标 | 变体 |
 |---|---|---|---|
-| 01 fastfetch | `01-fastfetch/config.jsonc`（7 套布局的默认；备选在 `profiles/`） | `01-fastfetch/apply.sh` | `~/.config/fastfetch/config.jsonc` |
-| 02 fontconfig | `02-fontconfig/fonts.conf` | `02-fontconfig/apply.sh` | `~/.config/fontconfig/fonts.conf` |
-| 03 vscode | `03-vscode/settings.json` | `03-vscode/apply.sh` | `~/.config/Code/User/settings.json` |
-| 04 noctalia | `04-noctalia/templates/fastfetch-config.jsonc`、`04-noctalia/user-templates.toml` | `04-noctalia/apply.sh` | `~/.config/noctalia/…` |
+| `01-fastfetch` | fastfetch | `~/.config/fastfetch/config.jsonc` | 7 套布局 |
+| `02-fontconfig` | fontconfig | `~/.config/fontconfig/fonts.conf` | — |
+| `03-vscode` | VS Code | `~/.config/Code/User/settings.json` | — |
+| `04-noctalia` | Noctalia | `~/.config/noctalia/` + `.local/{bin,share/icons,share/nwg-look}` | — |
+| `05-fish` | fish | `~/.config/fish/` | minimal-niri / minimal-labwc / kde |
+| `06-fcitx5` | 输入法 | `~/.config/fcitx5/` + `~/.local/share/fcitx5/` | minimal-niri / minimal-labwc / kde / gnome |
+| `07-gtk` | GTK | `~/.config/gtk-{3,4}.0/` + `.gtkrc-2.0` | minimal-niri / kde / gnome |
+| `08-mpv` | mpv | `~/.config/mpv/` | minimal-niri |
+| `09-foot` | foot | `~/.config/foot/` | — |
+| `10-kitty` | kitty | `~/.config/kitty/` | — |
+| `11-ghostty` | ghostty | `~/.config/ghostty/` | — |
+| `12-mako` | mako | `~/.config/mako/` | — |
+| `13-fuzzel` | fuzzel | `~/.config/fuzzel/` | minimal-niri / minimal-labwc |
+| `14-satty` | satty | `~/.config/satty/` | — |
+| `15-thunar` | Thunar | `~/.config/Thunar/` | minimal-niri |
+| `16-waybar` | waybar | `~/.config/waybar/` | minimal-labwc |
+| `17-starship` | starship | `~/.config/starship.toml` | kde / gnome |
+| `18-mimeapps` | 默认应用 | `~/.config/mimeapps.list` | kde |
+| `19-qq-flags` | QQ | `~/.config/qq-flags.conf` | — |
+| `20-environment-d` | 环境变量 | `~/.config/environment.d/` | — |
+| `21-scripts` | 脚本 | `~/.config/scripts/` | — |
+| `22-xsettingsd` | xsettingsd | `~/.config/xsettingsd/` | — |
+| `23-vimrc` | vim | `~/.vimrc` | — |
+| `24-niri` | niri（桌面） | `~/.config/niri/` | minimal-niri |
+| `25-labwc` | labwc（桌面） | `~/.config/labwc/` | — |
+| `26-xfce4` | xfce4（桌面） | `~/.config/xfce4/` | minimal-niri |
+| `27-xdg-portal` | 门户（桌面） | `~/.config/xdg-desktop-portal/` | — |
+| `28-plasma` | Plasma（桌面） | `~/.config/*kde*`、`~/.local/share/plasma/` 等 15 个 | — |
+
+**分组**：`common`（通用应用，默认应用）与 `desktop`（桌面专属）两组。
+`apply-all.sh` 默认只应用 `common`，加 `--all` 才连桌面组一起上。
 
 ```bash
-./apply-all.sh                 # 4 层依次替换
-./apply-all.sh --dry-run       # 只看会动哪些文件
-./apply-all.sh --profile shorin  # 01 层换布局，其余层不变
+./apply-all.sh                 # common 组（23 层）
+./apply-all.sh --all           # 全部 28 层
+./apply-all.sh --group desktop 只应用桌面组
+./apply-all.sh --only 05-fish 只应用某一层
+./apply-all.sh --variant kde   给有该变体的层用该变体
 ```
 
-四层的配置**没有任何占位符**，都是成品：想手动替换就 `cp 01-fastfetch/config.jsonc ~/.config/fastfetch/config.jsonc`。
-脚本额外做的事只有三件——**备份、复制、以及 VS Code 的深合并**：
+**变体**：内容在 shorin 的 5 套 dotfiles 间有差异的应用，会把不同版本收进 `variants/<set>/`。
+canonical（`files/`）按 `noctalia > minimal-niri > minimal-labwc > kde > gnome` 优先级取第一个存在的。
 
-- 备份只做一次：目标里已有 `.bak.*`、或目标内容与我们写入的完全一致时，不再备份；
-- 03 层默认「合并」而不是覆盖，保留你 `settings.json` 里的主题等其它键（`--replace` 才是整体替换）；
-- 04 层只在你确实装了 Noctalia（存在 `~/.config/noctalia`）时写入，否则跳过。
-
-**VS Code 的 `settings.json` 带注释怎么办**：那是 JSONC，不是纯 JSON。03 层会检测到、**跳过这一层**
-（退出码 0，原文件一个字节都不动，也不留备份），`install.sh all` 的其余部分照常完成。
-想保留注释又要字体键，就把 `03-vscode/settings.json` 里的键手动抄进去；
-不在乎原有设置的话用 `./install.sh vscode --replace` 整体覆盖。
+**行为**：只覆盖内容有变化的文件；目标已有同内容则跳过；覆盖前备份成 `*.bak.<时间戳>`（已有备份不叠加）。
+目标里有、而本层没有的文件会列出来但保留，加 `--prune` 才备份后删除。
 
 ## 命令一览
 
@@ -222,6 +247,8 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 | `./install.sh noctalia` | 只替换 04 层 |
 | `./install.sh ff` | 只装 `~/.local/bin/ff` 与 `.bashrc` 集成 |
 | `./install.sh font` | 装 Maple Mono NF 并全局应用（`omarchy pkg add`，需 sudo） |
+| `./install.sh fish` | fish 一键装好：装包 → 应用 05 层 → 可选设为登录 shell |
+| `./install.sh layers` | 应用所有层（含桌面组，= `apply-all.sh --all`） |
 | `./install.sh update` | 系统更新：`omarchy update`（先建快照 + 跑 migrations） |
 | `./install.sh doctor` | 检查 Omarchy 版本、依赖命令、四层状态 |
 | `./install.sh status` | 打印每一层的状态 |
@@ -354,5 +381,5 @@ git add checksums.txt bootstrap.sh && git commit -m "chore: 更新校验清单"
 ## 许可
 
 本项目自身脚本（`install.sh`、`bin/ff`、`scripts/font-setup.sh`）为 MIT；
-`01-fastfetch/`、`04-noctalia/` 下衍生自 shorin-arch-setup 的配置与 `scripts/fastfetch-random-wife.sh` 为 **AGPL-3.0-or-later**。
+`04-noctalia/` ~ `28-plasma/` 各层下衍生自 shorin-arch-setup 的配置与 `scripts/fastfetch-random-wife.sh` 为 **AGPL-3.0-or-later**。
 分发时请以更严格者为准，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。

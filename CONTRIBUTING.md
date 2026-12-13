@@ -30,7 +30,7 @@ bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 | `01-fastfetch/` | fastfetch 布局：`config.jsonc` 为默认，`profiles/` 放备选 | 文件名去掉 `.jsonc` 即 profile 名，见下 |
 | `02-fontconfig/` | `fonts.conf` 成品 | 字体名写死为 `Maple Mono NF CN`，换字体用 `--family` |
 | `03-vscode/` | `settings.json` 片段（会被深合并） | 只放要合并的键 |
-| `04-noctalia/` | matugen 模板 + 注册片段 | 属于 Noctalia，不要塞进 fastfetch |
+| `04-noctalia/` ~ `28-plasma/` | 由 `scripts/gen-layers.py` 生成的树层 | 见下方「树层」一节 |
 | `bin/ff` | 运行时工具（每次换图） | 不放配置 |
 | `lib/omarchy.sh` | Omarchy 适配层（pkg / update / restart） | 系统操作一律经它，见下 |
 | `bootstrap.sh` | 一键安装入口（下载 tarball → 执行 install.sh） | 默认跟随 `main`，别写死版本 |
@@ -49,6 +49,29 @@ bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 
 - `logo.type` 是**渲染协议**（`sixel`/`kitty`/`chafa`），不是文件类型；写 `file` 会把图片当文本读；
 - **不要同时给 `width` 和 `height`**，图片会被拉伸；`preserveAspectRatio` 只对 iTerm 有效。
+
+## 树层（04 及以后）
+
+`04-noctalia` 及以后的层由 `scripts/gen-layers.py` 从 shorin 仓库生成，结构统一：
+
+```
+NN-app/
+├── layer.conf     LAYER_NAME / GROUP / DESTS / VARIANT_SETS
+├── apply.sh       转发给 lib/apply-tree.sh
+└── files/         按「相对 $HOME 的路径」镜像
+    └── .config/app/…
+    variants/<set>/files/…    内容不同的备选
+```
+
+改这些层**不要手改**，改生成器再重跑：
+
+```bash
+python3 scripts/gen-layers.py --shorin ../shorin-repo --dry-run   # 先看计划
+python3 scripts/gen-layers.py --shorin ../shorin-repo            # 重新生成
+```
+
+生成器会先删掉已生成的层目录再重建，所以结果可复现。
+新增一个应用：往 `LAYERS` 里加一条 `(层号-名字, 组别, [目标路径…])`，重跑即可。
 
 ## 系统操作约定（重要）
 

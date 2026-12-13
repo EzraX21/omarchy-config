@@ -15,6 +15,8 @@
 #   ./install.sh noctalia          只替换 04 层
 #   ./install.sh ff                只装 ff 包装器
 #   ./install.sh font              装 Maple 字体包 + 终端字体 + 02/03 两层
+#   ./install.sh fish              fish 一键装好：装包 → 05 层 → 可选设为登录 shell
+#   ./install.sh layers            应用所有层（= apply-all.sh --all）
 #   ./install.sh update            系统更新（omarchy update，先快照）
 #   ./install.sh doctor            检查 Omarchy 环境与各层状态
 #   ./install.sh status            查看当前状态
@@ -142,6 +144,62 @@ install_font() {
     local args=()
     if [ "$DRY_RUN" -eq 1 ]; then args+=(--dry-run); fi
     bash "$ROOT/scripts/font-setup.sh" "${args[@]}"
+}
+
+# --- fish ----------------------------------------------------------------------
+install_fish() {
+    say "fish 一键配置"
+
+    info "1/4 检查 fish 是否安装"
+    if command -v fish >/dev/null 2>&1; then
+        info "已安装：$(fish --version 2>/dev/null | head -1)"
+    else
+        require_omarchy "安装 fish" || die "需要 Omarchy 才能装包；也可手动：omarchy pkg add fish"
+        pkg_add fish || die "fish 安装失败"
+    fi
+
+    info "2/4 应用 05-fish 层"
+    local args=()
+    if [ "$DRY_RUN" -eq 1 ]; then args+=(--dry-run); fi
+    bash "$ROOT/05-fish/apply.sh" "${args[@]}" || die "05-fish 应用失败"
+
+    info "3/4 检查配置依赖的外部命令"
+    local c missing=()
+    for c in starship zoxide eza bat; do
+        command -v "$c" >/dev/null 2>&1 || missing+=("$c")
+    done
+    if [ ${#missing[@]} -gt 0 ]; then
+        warn "配置里用到了但本机没有：${missing[*]}"
+        info "  这些不影响 fish 启动，只是对应别名会失效。需要时：omarchy pkg add ${missing[*]}"
+    else
+        info "starship / zoxide / eza / bat 都在"
+    fi
+
+    info "4/4 是否设为登录 shell"
+    local login_shell
+    login_shell="$(getent passwd "$(id -un)" | cut -d: -f7)"
+    if [ "$login_shell" = "$(command -v fish)" ]; then
+        info "已经是登录 shell"
+        return 0
+    fi
+    if confirm "把默认 shell 改成 fish？(chsh -s $(command -v fish))"; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            info "[dry-run] chsh -s $(command -v fish)"
+        else
+            chsh -s "$(command -v fish)" && info "已改为 fish（重新登录生效）" \
+                || warn "chsh 失败，可手动执行：chsh -s $(command -v fish)"
+        fi
+    else
+        info "保持 $login_shell；想临时试用直接运行 fish"
+    fi
+}
+
+apply_all_layers_cmd() {
+    local args=()
+    if [ "$DRY_RUN" -eq 1 ]; then args+=(--dry-run); fi
+    args+=(--all)
+    [ -n "$PROFILE" ] && args+=(--profile "$PROFILE")
+    bash "$ROOT/apply-all.sh" "${args[@]}"
 }
 
 # --- 诊断 ----------------------------------------------------------------------
@@ -307,7 +365,7 @@ do_uninstall() {
 # --- 参数解析 ------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
-        all|fastfetch|fontconfig|vscode|noctalia|ff|font|update|doctor|status|uninstall) CMD="$1" ;;
+        all|fastfetch|fontconfig|vscode|noctalia|ff|font|fish|layers|update|doctor|status|uninstall) CMD="$1" ;;
         help|-h|--help)
             awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0" \
                 | grep -vE '^=+$'
@@ -329,6 +387,8 @@ case "$CMD" in
     noctalia)   apply_layer 04-noctalia ;;
     ff)         install_ff ;;
     font)       install_font ;;
+    fish)       install_fish ;;
+    layers)     apply_all_layers_cmd ;;
     update)
         confirm "现在执行 omarchy update？会先建快照再升级（不要用 pacman -Syu）" || die "已取消"
         system_update

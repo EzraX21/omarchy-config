@@ -10,8 +10,11 @@
   - `01-fastfetch/profiles/shorin-tree.jsonc`（上游 `minimal-niri-dotfiles/.config/fastfetch/config.jsonc` 原件）
   - `01-fastfetch/profiles/plain.jsonc`（同上）
   - `01-fastfetch/profiles/variants/*.jsonc`（上游 gnome / kde / minimal-niri / minimal-labwc 四个变体原件）
-  - `04-noctalia/templates/fastfetch-config.jsonc`（上游 Noctalia 的 matugen 模板原件）
-  - `04-noctalia/user-templates.toml`（上游片段）
+  - `04-noctalia/files/.config/noctalia/`（上游 Noctalia 配置与 matugen 模板原件）
+  - `04-noctalia/files/.local/{bin,share/icons,share/nwg-look}`（上游随配置附带的脚本与图标）
+  - `05-fish/files/`、`05-fish/variants/*/files/`（上游 fish 配置，5 套去重后 1 主 3 变体）
+  - `06-fcitx5/` ~ `28-plasma/` 各层的 `files/` 与 `variants/`（均由 `scripts/gen-layers.py`
+    从上游 dotfiles 抽取，未手改内容）
   - `scripts/fastfetch-random-wife.sh`（上游 `gnome-dotfiles/.config/scripts/fastfetch-random-wife.sh`，本项目仅做三处修改，见下）
 
 对上游文件所做的修改（其余逐字节一致）：
