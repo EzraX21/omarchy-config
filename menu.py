@@ -123,18 +123,23 @@ def banner() -> None:
 
 
 # ------------------------------------------------------------------------------
-# 分类：对齐原脚本「按用途分组」的做法
+# 分类：沿用 shorin 的 5 套 dotfiles 名（它原脚本菜单里的桌面划分）
+#
+# 每层按其内容「来自哪一套」归组；SOURCE=project 的是本项目自有层。
+# 同一层被多套共用（内容一致）时仍按 canonical 那套归类，并在行尾标 [通用]。
 # ------------------------------------------------------------------------------
-CATEGORIES: list[tuple[str, list[str]]] = [
-    ("系统与外观", ["01-fastfetch", "02-fontconfig", "07-gtk", "17-starship",
-                    "18-mimeapps", "19-qq-flags", "20-environment-d", "22-xsettingsd", "23-vimrc"]),
-    ("终端", ["05-fish", "09-foot", "10-kitty", "11-ghostty"]),
-    ("输入法", ["06-fcitx5"]),
-    ("桌面组件", ["04-noctalia", "12-mako", "13-fuzzel", "14-satty", "15-thunar",
-                  "16-waybar", "21-scripts"]),
-    ("应用", ["03-vscode", "08-mpv"]),
-    ("桌面环境", ["24-niri", "25-labwc", "26-xfce4", "27-xdg-portal", "28-plasma"]),
-]
+SET_LABELS = {
+    "kde": "KDE Plasma",
+    "gnome": "GNOME",
+    "noctalia": "Shorin Noctalia Niri",
+    "minimal-niri": "Minimal Niri",
+    "minimal-labwc": "Minimal Labwc",
+    "project": "本项目自有",
+    "shared": "通用（多套共有）",
+}
+
+# 显示顺序：与原脚本菜单里的排列一致（KDE → GNOME → Niri 系列 → Labwc）
+CATEGORY_ORDER = ["kde", "gnome", "noctalia", "minimal-niri", "minimal-labwc", "project", "shared"]
 
 DESCRIPTIONS = {
     "01-fastfetch": "fastfetch 信息面板",
@@ -176,6 +181,9 @@ class Layer:
     name: str
     path: Path
     group: str = "common"
+    source: str = "project"
+    shared: bool = False
+    providers: list[str] = field(default_factory=list)
     desc: str = ""
     dests: list[str] = field(default_factory=list)
     variants: list[str] = field(default_factory=list)
@@ -226,6 +234,9 @@ def discover() -> list[Layer]:
             name=path.name,
             path=path,
             group=conf.get("GROUP", "common"),
+            source=conf.get("SOURCE", "project"),
+            shared=conf.get("SHARED") == "1",
+            providers=[x for x in conf.get("PROVIDERS", "").split(",") if x],
             desc=DESCRIPTIONS.get(path.name, conf.get("LAYER_NAME", path.name)),
             dests=conf.get("DESTS", "").split(),
             variants=conf.get("VARIANT_SETS", "").split(),
@@ -273,26 +284,41 @@ def list_row(index: int, layer: Layer, color: bool = True) -> str:
     num = _pad(f"[{index}]", 5)
     name = _pad(layer.name, 18)
     desc = _pad(layer.desc, 26)
-    var = _pad(f"[{len(layer.variants)} 变体]" if layer.variants else "", 10)
+    tags = []
+    if layer.variants:
+        tags.append(f"[{len(layer.variants)} 变体]")
+    if layer.shared:
+        tags.append("[通用]")
+    var = _pad(" ".join(tags), 16)
     rec = f"{_c(H_YELLOW)}(推荐){_c(NC)}" if (layer.recommended and color) else \
           ("(推荐)" if layer.recommended else "")
     return f"{num} {name} {desc}{var}{rec}".rstrip()
 
 
+def group_layers(layers: list[Layer]) -> list[tuple[str, list[Layer]]]:
+    """按 shorin 的 5 套 dotfiles 分组；各套内容一致的层归「通用」。"""
+    buckets: dict[str, list[Layer]] = {}
+    for layer in layers:
+        # 只被某一套提供 → 归那一套；多套共有 → 通用
+        if len(layer.providers) == 1:
+            key = layer.providers[0]
+        elif len(layer.providers) > 1:
+            key = "shared"
+        else:
+            key = "project"
+        buckets.setdefault(key, []).append(layer)
+    order = [k for k in CATEGORY_ORDER if k != "shared"] + ["shared"]
+    return [(SET_LABELS.get(key, key), buckets.get(key, [])) for key in order]
+
+
 def print_layers(layers: list[Layer]) -> None:
-    by_name = {layer.name: layer for layer in layers}
     banner()
-    for title, names in CATEGORIES:
-        present = [by_name[n] for n in names if n in by_name]
-        if not present:
+    for label, group in group_layers(layers):
+        if not group:
+            section(label, "无独占层（该套的配置已并入「通用」）")
             continue
-        section(title, f"{len(present)} 个层")
-        for idx, layer in enumerate(present, 1):
-            print(f"   {list_row(idx, layer)}")
-    rest = [layer for layer in layers if layer.name not in {n for _, ns in CATEGORIES for n in ns}]
-    if rest:
-        section("其它", f"{len(rest)} 个层")
-        for idx, layer in enumerate(rest, 1):
+        section(label, f"{len(group)} 个层")
+        for idx, layer in enumerate(group, 1):
             print(f"   {list_row(idx, layer)}")
     print()
     hr()
@@ -339,14 +365,12 @@ def interactive(layers: list[Layer], dry: bool) -> int:
             args.append("--dry-run")
         return subprocess.call(args)
 
-    by_name = {layer.name: layer for layer in layers}
     choices = []
-    for title, names in CATEGORIES:
-        present = [by_name[n] for n in names if n in by_name]
-        if not present:
+    for label, group in group_layers(layers):
+        if not group:
             continue
-        choices.append(q.Separator(f"── {title} ──"))
-        for idx, layer in enumerate(present, 1):
+        choices.append(q.Separator(f"── {label} ──"))
+        for idx, layer in enumerate(group, 1):
             choices.append(
                 q.Choice(
                     list_row(idx, layer, color=False),
@@ -354,6 +378,7 @@ def interactive(layers: list[Layer], dry: bool) -> int:
                     checked=layer.group == "common",
                 )
             )
+
     section("选择要应用的层", "空格 勾选 · a 全选 · i 反选 · 回车 确认")
     picked = q.checkbox(
         "",

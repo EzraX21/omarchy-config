@@ -293,7 +293,8 @@ if menu_out="$(cd "$MenuDir" && python3 menu.py --list 2>&1)"; then
 else
     bad "menu.py --list 失败"
 fi
-for expect in "系统与外观" "终端" "输入法" "桌面组件" "应用" "桌面环境" "(推荐)"; do
+for expect in "KDE Plasma" "GNOME" "Shorin Noctalia Niri" "Minimal Niri" "Minimal Labwc" \
+              "通用（多套共有）" "(推荐)"; do
     if printf '%s' "$menu_out" | grep -qF -- "$expect"; then
         ok "菜单包含分类/标记：$expect"
     else

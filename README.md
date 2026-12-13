@@ -201,7 +201,17 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 | 指针 | `>`（青色高亮） |
 | 提示 | `(J/K 或 ↑↓ 移动, 空格 勾选, 回车 确认)` |
 
-分组与原脚本「按用途分模块」的思路一致：**系统与外观 / 终端 / 输入法 / 桌面组件 / 应用 / 桌面环境**。
+**分组沿用 shorin 原脚本的桌面划分**（它 `MENU_ITEMS` 里那几条）：
+
+| 分组 | 含义 |
+|---|---|
+| `KDE Plasma` / `GNOME` | 只被该套 dotfiles 提供的层 |
+| `Shorin Noctalia Niri` / `Minimal Niri` / `Minimal Labwc` | 同上，按各自的套归类 |
+| `本项目自有` | 不是从 shorin 抽的（fastfetch 多布局、fontconfig、VS Code） |
+| `通用（多套共有）` | 多套 dotfiles 都提供，内容一致或带变体 |
+
+判据是 `layer.conf` 里的 `PROVIDERS`：只被一套提供就归那一套，否则归「通用」。
+某一套没有独占层时，列表里会显示「无独占层（已并入通用）」，不隐藏。
 
 流程：
 

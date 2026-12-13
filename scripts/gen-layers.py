@@ -191,9 +191,14 @@ def main() -> int:
             if len(sets) > 1:
                 (vdir / "ALIASES").write_text("\n".join(sets[1:]) + "\n", encoding="utf-8")
 
+        shared = "1" if (not variants and len(canonical_sets) > 1) else "0"
+        providers = ",".join(sorted(sources, key=SETS.index))
         (layer_dir / "layer.conf").write_text(
             f'LAYER_NAME="{name.split("-", 1)[1]}"\n'
             f'GROUP="{group}"\n'
+            f'SOURCE="{canonical_sets[0]}"\n'
+            f'SHARED="{shared}"\n'
+            f'PROVIDERS="{providers}"\n'
             f'DESTS="{" ".join(dests)}"\n'
             f'VARIANT_SETS="{" ".join(variant_names)}"\n',
             encoding="utf-8",
