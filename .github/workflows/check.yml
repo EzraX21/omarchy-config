@@ -214,3 +214,28 @@ jobs:
 
       - name: 跑完整 install / profile / font / uninstall 流程
         run: bash tests/smoke.sh
+
+  menu:
+    name: 交互菜单
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: uv 解析依赖并列出层
+        run: uv run --quiet menu.py --list
+
+      - name: 非交互单层 dry-run
+        run: uv run --quiet menu.py --only 05-fish --dry-run
+
+      - name: 无 TTY 时必须拒绝交互
+        run: |
+          set +e
+          uv run --quiet menu.py < /dev/null
+          code=$?
+          set -e
+          [ "$code" -eq 2 ] || { echo "期望退出码 2，实际 $code"; exit 1; }

@@ -71,8 +71,9 @@ git clone https://github.com/EzraX21/omarchy-config.git
 cd omarchy-config
 
 ./apply-all.sh               # 只替换配置（最直接，不装 ff）
+./install.sh menu            # 交互菜单：勾选要应用的层与变体
 ./install.sh fish            # fish 一键装好（含装包 + 设为登录 shell）
-./install.sh                 # 4 层 + ff 包装器 + shell 集成
+./install.sh                 # 全部 common 层 + ff 包装器 + shell 集成
 ./install.sh font            # 可选：换字体（需要 sudo）
 ./install.sh status          # 看每一层装没装
 ```
@@ -161,10 +162,10 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 
 ### 在非 Omarchy 系统上
 
-四层配置本身是纯文件替换，不依赖 Omarchy：
+配置本身是纯文件替换，不依赖 Omarchy：
 
 ```bash
-./apply-all.sh          # 01–04 层照常工作
+./apply-all.sh          # 各层照常工作（纯配置）
 ```
 
 需要系统操作（`font` / `update`）时会明确报错并给出指引。两个逃生开关：
@@ -180,7 +181,41 @@ fastfetch        # 第一次会自动补 5 张图，之后每次换一张
 ./install.sh doctor
 ```
 
-打印 Omarchy 版本与更新渠道、依赖命令（`curl` `python3` `fc-list` `fc-cache`）、更新方式，以及四层的落地状态。
+打印 Omarchy 版本与更新渠道、依赖命令（`curl` `python3` `fc-list` `fc-cache`）、更新方式，以及各层的落地状态。
+
+## 交互菜单
+
+```bash
+./install.sh menu        # 或 ./menu.py
+```
+
+用 [questionary](https://github.com/tmbo/questionary) 做的终端菜单：
+
+1. 先选动作（应用层 / 看层列表 / 字体 / fish / 体检 / 更新）；
+2. 应用配置时用**多选框**勾选要动的层（默认只勾 `common` 组），`a` 全选、`i` 反选；
+3. 对**有变体**的层逐个问用哪个版本（默认 canonical）；
+4. 先跑一遍 `--dry-run` 给你看会写哪些文件，再确认是否真的写入。
+
+依赖由 **uv** 管理，不需要手动装：
+
+```bash
+./menu.py                # 文件头有 PEP 723 元数据，uv 按需装 questionary
+uv run menu.py           # 等价写法
+uv sync && uv run menu.py  # 用仓库里的 uv.lock，版本可复现
+```
+
+没有 uv 时：`omarchy pkg aur add python-questionary` 然后 `python3 menu.py`。
+
+**非交互也能用**（CI / 脚本里）：
+
+```bash
+./menu.py --list                              # 列出全部 28 层
+./menu.py --only 05-fish,07-gtk --dry-run     # 只预览这两层
+./menu.py --all --variant kde                 # 全部层，用 kde 变体
+./menu.py --group desktop --dry-run           # 只看桌面组
+```
+
+无 TTY 且没给 `--only/--all/--group` 时会**拒绝运行**并提示，不会瞎猜。
 
 ## 分层结构
 
@@ -239,21 +274,24 @@ canonical（`files/`）按 `noctalia > minimal-niri > minimal-labwc > kde > gnom
 
 | 命令 | 作用 |
 |---|---|
-| `./apply-all.sh` | 依次替换 01→02→03→04 四层（只动配置，不装 ff） |
-| `./install.sh` / `all` | 四层 + `ff` 包装器 + `.bashrc` 集成 |
-| `./install.sh fastfetch` | 只替换 01 层（可加 `--profile`） |
-| `./install.sh fontconfig` | 只替换 02 层 |
-| `./install.sh vscode` | 只应用 03 层 |
-| `./install.sh noctalia` | 只替换 04 层 |
+| `./install.sh menu` / `./menu.py` | **交互菜单**：勾选层与变体，先预览再写入 |
+| `./apply-all.sh` | 应用 common 组各层（只动配置，不装 ff） |
+| `./apply-all.sh --all` | 应用全部 28 层（含桌面组） |
+| `./apply-all.sh --only 05-fish` | 只应用指定层（逗号分隔） |
+| `./apply-all.sh --variant kde` | 给有该变体的层统一用该变体 |
+| `./install.sh` / `all` | 全部 common 层 + `ff` 包装器 + `.bashrc` 集成 |
+| `./install.sh layers` | 应用所有层（含桌面组，= `apply-all.sh --all`） |
+| `./install.sh fastfetch` | 只应用 01 层（可加 `--profile`） |
+| `./install.sh fish` | fish 一键装好：装包 → 05 层 → 可选设为登录 shell |
 | `./install.sh ff` | 只装 `~/.local/bin/ff` 与 `.bashrc` 集成 |
 | `./install.sh font` | 装 Maple Mono NF 并全局应用（`omarchy pkg add`，需 sudo） |
-| `./install.sh fish` | fish 一键装好：装包 → 应用 05 层 → 可选设为登录 shell |
-| `./install.sh layers` | 应用所有层（含桌面组，= `apply-all.sh --all`） |
 | `./install.sh update` | 系统更新：`omarchy update`（先建快照 + 跑 migrations） |
-| `./install.sh doctor` | 检查 Omarchy 版本、依赖命令、四层状态 |
-| `./install.sh status` | 打印每一层的状态 |
-| `./install.sh uninstall` | 还原：优先回滚备份，其次删除；字体单独确认 |
+| `./install.sh doctor` | 检查 Omarchy 版本、依赖命令、各层状态 |
+| `./install.sh status` | 打印各层落地状态 |
+| `./install.sh uninstall` | 还原：优先回滚备份，其次删除 |
 | `./install.sh help` | 用法 |
+
+单层也可以直接跑：`./05-fish/apply.sh`、`./28-plasma/apply.sh --dry-run`。
 
 通用选项：`--profile <name>`、`--dry-run`、`--yes`、`--with-font`。
 单层脚本也支持 `--dry-run`（02 还有 `--family`，03 还有 `--family` / `--replace`）。
@@ -317,7 +355,9 @@ scripts/fastfetch-random-wife.sh --nsfw     # NSFW 图源（缓存目录不同�
 ~/.config/fastfetch/.omarchy-config-profile ← 记录用的是哪个 profile
 ~/.config/fontconfig/fonts.conf             ← 02 层
 ~/.config/Code/User/settings.json           ← 03 层（默认合并）
-~/.config/noctalia/…                        ← 04 层（装了 Noctalia 才有）
+~/.config/{fish,fcitx5,gtk-3.0,gtk-4.0,mpv,foot,…}/  ← 04–23 各层（common 组）
+~/.config/{niri,labwc,xfce4,xdg-desktop-portal}/      ← 24–27（桌面组，--all 才动）
+~/.config/*kde*, ~/.local/share/{konsole,plasma}/     ← 28 plasma（桌面组）
 ~/.local/bin/ff                             ← 可执行
 ~/.bashrc                                   ← 带 >>> omarchy-config >>> 标记的块
 ```
@@ -338,7 +378,7 @@ dconf (gsettings)                          ← GTK 字体键
 ./install.sh uninstall
 ```
 
-- 四层配置：有新备份就回滚，没有就删除（删掉后系统 `/etc` 配置自动接管）；
+- 各层配置：有新备份就回滚，没有就删除（删掉后系统默认配置自动接管）；
 - `ff` 与 `.bashrc` 集成块：删除；
 - 字体：单独确认。删 `fonts.conf`、把 `omarchy font set` 切回 JetBrainsMono、gsettings 回 Adwaita。
   **字体包本身不删除**（需要时：`omarchy pkg drop maplemono-nf-cn`）。

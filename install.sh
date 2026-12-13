@@ -15,6 +15,7 @@
 #   ./install.sh noctalia          只替换 04 层
 #   ./install.sh ff                只装 ff 包装器
 #   ./install.sh font              装 Maple 字体包 + 终端字体 + 02/03 两层
+#   ./install.sh menu              交互菜单（questionary，依赖由 uv 管理）
 #   ./install.sh fish              fish 一键装好：装包 → 05 层 → 可选设为登录 shell
 #   ./install.sh layers            应用所有层（= apply-all.sh --all）
 #   ./install.sh update            系统更新（omarchy update，先快照）
@@ -144,6 +145,29 @@ install_font() {
     local args=()
     if [ "$DRY_RUN" -eq 1 ]; then args+=(--dry-run); fi
     bash "$ROOT/scripts/font-setup.sh" "${args[@]}"
+}
+
+# --- 交互菜单 ------------------------------------------------------------------
+run_menu() {
+    say "交互菜单"
+    local extra=()
+    if [ "$DRY_RUN" -eq 1 ]; then extra+=(--dry-run); fi
+
+    if command -v uv >/dev/null 2>&1; then
+        info "用 uv 运行（依赖 questionary>=2.0，按需自动装）"
+        run uv run --quiet "$ROOT/menu.py" "${extra[@]}"
+        return
+    fi
+    if command -v python3 >/dev/null 2>&1 && python3 -c 'import questionary' 2>/dev/null; then
+        info "用 python3 运行（已装 questionary）"
+        run python3 "$ROOT/menu.py" "${extra[@]}"
+        return
+    fi
+
+    die "菜单需要 uv 或 python3+questionary，任选其一：
+       uv run menu.py                    # 推荐，自动装依赖
+       omarchy pkg aur add python-questionary
+   不用菜单也可以：./install.sh layers / ./apply-all.sh / ./menu.py --list"
 }
 
 # --- fish ----------------------------------------------------------------------
@@ -365,7 +389,7 @@ do_uninstall() {
 # --- 参数解析 ------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
-        all|fastfetch|fontconfig|vscode|noctalia|ff|font|fish|layers|update|doctor|status|uninstall) CMD="$1" ;;
+        all|fastfetch|fontconfig|vscode|noctalia|ff|font|fish|layers|menu|update|doctor|status|uninstall) CMD="$1" ;;
         help|-h|--help)
             awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0" \
                 | grep -vE '^=+$'
@@ -388,6 +412,7 @@ case "$CMD" in
     ff)         install_ff ;;
     font)       install_font ;;
     fish)       install_fish ;;
+    menu)       run_menu ;;
     layers)     apply_all_layers_cmd ;;
     update)
         confirm "现在执行 omarchy update？会先建快照再升级（不要用 pacman -Syu）" || die "已取消"

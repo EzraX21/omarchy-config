@@ -5,3 +5,11 @@
 
 # 不纳入版本库的本地覆盖
 config/fastfetch/*.local.jsonc
+
+# Python（uv）
+.venv/
+__pycache__/
+*.pyc
+
+# uv 本地缓存
+.uv-cache/

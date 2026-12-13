@@ -34,6 +34,7 @@ bash tests/smoke.sh                     # 隔离 HOME 里跑完整流程
 | `bin/ff` | 运行时工具（每次换图） | 不放配置 |
 | `lib/omarchy.sh` | Omarchy 适配层（pkg / update / restart） | 系统操作一律经它，见下 |
 | `bootstrap.sh` | 一键安装入口（下载 tarball → 执行 install.sh） | 默认跟随 `main`，别写死版本 |
+| `menu.py` | 交互菜单（questionary），只负责选择与调度 | 依赖由 `pyproject.toml` + `uv.lock` 管 |
 | `scripts/` | 较重的独立流程（字体、上游脚本） | 可单独执行并有 `--help` |
 | `tests/` | 自测与校验 | CI 跑的就是这两个 |
 
@@ -72,6 +73,27 @@ python3 scripts/gen-layers.py --shorin ../shorin-repo            # 重新生成
 
 生成器会先删掉已生成的层目录再重建，所以结果可复现。
 新增一个应用：往 `LAYERS` 里加一条 `(层号-名字, 组别, [目标路径…])`，重跑即可。
+
+## Python 与 uv
+
+`menu.py` 是唯一的 Python 入口，依赖用 uv 管理：
+
+- `pyproject.toml`：项目元数据 + `questionary` 依赖，`[tool.uv] package = false`（只当运行环境）
+- `uv.lock`：锁文件，**改动依赖后必须重新生成**：`uv lock`
+- `menu.py` 头部还有 PEP 723 块，所以 `./menu.py` 能脱离项目环境独立跑
+
+改了 Python 代码后验证：
+
+```bash
+uv run --quiet menu.py --list                    # 能列出 28 层
+uv run --quiet menu.py --only 05-fish --dry-run   # 非交互预览
+uv run --quiet menu.py < /dev/null; echo $?       # 无 TTY 应返回 2
+```
+
+约定：
+
+- Python 侧不要调用 `sudo`/`pacman`——`menu.py` 只负责**选择和调度**，系统操作仍走 `install.sh` → `lib/omarchy.sh`。
+- 非交互路径必须可用（CI 依赖它），且默认只预览不写入。
 
 ## 系统操作约定（重要）
 
